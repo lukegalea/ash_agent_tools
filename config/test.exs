@@ -46,6 +46,10 @@ config :ash, :validate_domain_resource_inclusion?, false
 config :ash_bpmn, oban_testing: :inline
 config :ash_bpmn, assignment_resolver: AshAgentTools.Test.AssignmentResolver
 
+# The journeys the journeys tooling tests read (`AshJourneys.Lock.declared/0`);
+# each test points `:root` at its own lock directory.
+config :ash_journeys, journeys: [AshAgentTools.Test.Journeys.Offboarding]
+
 config :logger, level: :warning
 
 # JUnit XML for every `mix test` run: the evidence artifact

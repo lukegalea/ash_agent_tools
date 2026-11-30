@@ -179,7 +179,9 @@ For agents without code execution:
 - `mix ash_agent.can MyApp.Order approve --actor MyApp.User:8e1c-...` — Answers can <actor> perform <action>? as JSON, without executing (also `--actor none`, `--actor record`, `--record ID`, optional JSON params)
 - `mix ash_agent.search TERM [--kind KIND]...` — Searches symbols across loaded Ash resources as JSON; prints `{"query","kinds","count","results"}`
 - `mix ash_agent.context lib/my_app/accounts/post.ex:42` — Describes the Ash context at a file position as JSON (also accepts the two-argument `PATH LINE` form)
-- `mix ash_agent.diff OLD NEW` — Diffs two semantic-manifest JSON files as JSON. Does not boot your application; pure file processing
+- `mix ash_agent.manifest [--out FILE]` — Writes the semantic manifest of the compiled application as JSON: its resources, actions, policies, A2UI surfaces and row actions, and journeys, as RFC v0 symbols with their digests, in canonical JSON (two runs over the same code write the same bytes)
+- `mix ash_agent.diff OLD NEW` — Diffs two semantic-manifest JSON files as JSON. Does not boot your application; pure file processing. A manifest of an unknown version, or one that is not JSON, is an error
+- `mix ash_agent.journeys [--surface S] [--id ID] | --touched OLD [--new NEW]` — Lists the declared journeys and their proof, or the journeys a change touches, as JSON. Per locale, `proven: {commit, run_id, locale, browser}` or `not_proven: [reasons]`; with `--touched`, the journeys a change since the manifest OLD touches, each with the changed symbols that tie it (the optional `ash_journeys` tooling for the list)
 - `mix ash_agent.runtime snapshot|top|tree [N|APP]` — BEAM runtime snapshot, top processes, or supervision tree as JSON (`--trace-id`/`--correlation-id` echoed; `top` takes `--sort`; `tree` takes `--depth`); runs `app.start` first so you observe *your* tree
 - `mix ash_agent.gaps` — Digests the kaizen tool-gap telemetry aggregate as JSON (reads the ETS aggregate of the VM where `AshAgentTools.Kaizen.attach/0` was called; a fresh mix boot has none)
 - `mix ash_agent.edit OP NAME_PATH [--body ...] [--write --expected-digest D]` — Semantic DSL-entity edits (dry-run by default) as JSON: `replace`, `insert-before`, `insert-after`, `delete`
@@ -264,13 +266,18 @@ stateless — no sessions, no SSE) plus a file watcher on `lib/` and
   `ash_can`, `ash_search`, `ash_context`, `ash_forbidden`, `ash_rules`,
   `ash_transitions`, `ash_processes`, `ash_process_graph`,
   `ash_process_instance`, `ash_decisions`, `ash_decision_evaluate`,
-  `ash_laws`, `ash_gate`, `ash_daemon_status`, `ash_reload`. The cards (name,
+  `ash_laws`, `ash_journeys`, `ash_journeys_touched`, `ash_gate`,
+  `ash_daemon_status`, `ash_reload`. The cards (name,
   description, input schema) live in `AshAgentTools.Mcp.Cards`. All
   read-only — same contract as the facade — except that `ash_gate` (and
   `POST /gate`) append the gate's audit line. Before proposing a diff, call
   `ash_laws` with `diff` (or `source`, or a project-relative `file`;
   `min_tier`, `laws` as on `mix ash_agent.laws`): it is the deterministic
-  judge, no model. Module names in arguments are matched against
+  judge, no model. Before changing UI or Ash code a journey may walk,
+  write a manifest (`mix ash_agent.manifest --out tmp/before.json`); after
+  the change, `ash_journeys_touched` with `old` names the journeys it
+  touches and why, and `ash_journeys` gives each one's proof per locale.
+  Module names in arguments are matched against
   the loaded modules, never converted to atoms. There is no
   edit tool on the daemon: write paths stay in `mix ash_agent.edit` and
   your edit tools.
@@ -394,6 +401,11 @@ concept pay nothing:
   state). GitHub dep: `{:ash_bpmn, github: "lukegalea/ash_bpmn"}`.
 - **`ash_decisions`** — the DMN decision engine (catalogue, dry
   evaluation). GitHub dep: `{:ash_decisions, github: "lukegalea/ash_decisions"}`.
+- **`ash_journeys`** — declared user journeys (what each walks, the
+  approved run that proves it per locale). GitHub dep:
+  `{:ash_journeys, github: "lukegalea/ash_journeys"}`. The journeys a
+  change touches (`journeys_touched/2`) reads semantic manifests and needs
+  no dep.
 
 The contract, in both directions:
 

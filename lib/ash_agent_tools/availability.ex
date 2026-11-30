@@ -25,7 +25,12 @@ defmodule AshAgentTools.Availability do
   """
 
   @type integration ::
-          :ash_rules | :ash_state_machine | :ash_bpmn | :ash_decisions | :ash_judgments
+          :ash_rules
+          | :ash_state_machine
+          | :ash_bpmn
+          | :ash_decisions
+          | :ash_judgments
+          | :ash_journeys
 
   @integrations [
     %{
@@ -63,6 +68,13 @@ defmodule AshAgentTools.Availability do
       tools: [:code_subject_digests],
       concept:
         "code units as judgment subjects: state digests and projections for declared questions"
+    },
+    %{
+      integration: :ash_journeys,
+      module: AshJourneys.Index,
+      dep: ~s({:ash_journeys, github: "lukegalea/ash_journeys"}),
+      tools: [:journeys],
+      concept: "declared user journeys: what each walks and the approved run that proves it"
     }
   ]
 

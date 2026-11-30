@@ -34,7 +34,13 @@
   # and its facts table) joins the index the same way
   AshAgentTools.Test.CodeSubjectsDomain,
   AshAgentTools.Test.CodeUnit,
-  AshAgentTools.Test.CodeFact
+  AshAgentTools.Test.CodeFact,
+  # the journeys fixtures: an A2UI surface, a resource no journey names, and
+  # the journeys over them
+  AshAgentTools.Test.Journeys.Domain,
+  AshAgentTools.Test.Journeys.Member,
+  AshAgentTools.Test.Journeys.Ledger,
+  AshAgentTools.Test.Journeys.Offboarding
 ]
 |> Enum.each(&Code.ensure_loaded!/1)
 

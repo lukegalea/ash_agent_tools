@@ -22,15 +22,18 @@ defmodule AshAgentTools.Diff do
   correctly reported as *unchanged*, since moving code must not invalidate
   semantic caches.
 
-  Works on hand-authored manifest documents today. The RFC's exporter
-  (`mix ash.manifest.dump --semantic`, §3.6) is future work; once it lands,
-  the same diff applies to real exported manifests unchanged.
+  Works on the manifests `mix ash_agent.manifest` writes
+  (`AshAgentTools.SemanticManifest`) and on hand-authored ones. A document
+  whose `manifest_version` is not one this module knows is refused, never
+  read as having no symbols.
   """
 
   # Per RFC §4.4, these carry no semantic content: spans are excluded so
   # moving a declaration does not count as a change, and hashes are excluded
   # because the structural comparison *produces* the content verdict.
   @non_content_keys ["hashes", "span", "property_spans"]
+
+  @manifest_version AshAgentTools.SemanticManifest.manifest_version()
 
   @doc """
   Diffs the symbols of two semantic-manifest JSON documents.
@@ -45,8 +48,9 @@ defmodule AshAgentTools.Diff do
       (a field missing on one side reports `nil` there)
 
   Raises `ArgumentError` when a file cannot be read, is not valid JSON, is
-  not a semantic manifest (no `symbols` array), or contains a symbol without
-  a string `id` (RFC §4.3) — or duplicate ids.
+  not a semantic manifest (no `symbols` array, or a `manifest_version` other
+  than `"0"`), or contains a symbol without a string `id` (RFC §4.3) — or
+  duplicate ids.
 
   ## Examples
 
@@ -66,9 +70,18 @@ defmodule AshAgentTools.Diff do
   """
   @spec diff_manifest(String.t(), String.t()) :: map()
   def diff_manifest(old_path, new_path) do
-    old_symbols = load_symbols!(old_path)
-    new_symbols = load_symbols!(new_path)
+    old_path
+    |> load_symbols!()
+    |> diff_symbols(load_symbols!(new_path))
+    |> Map.merge(%{old_file: old_path, new_file: new_path})
+  end
 
+  @doc """
+  Diffs two symbol maps (id => symbol, as `load_symbols!/1` reads them): the
+  report of `diff_manifest/2` without the file names.
+  """
+  @spec diff_symbols(map(), map()) :: map()
+  def diff_symbols(old_symbols, new_symbols) do
     old_ids = MapSet.new(Map.keys(old_symbols))
     new_ids = MapSet.new(Map.keys(new_symbols))
 
@@ -87,8 +100,6 @@ defmodule AshAgentTools.Diff do
       end
 
     %{
-      old_file: old_path,
-      new_file: new_path,
       summary: %{
         added: length(added),
         removed: length(removed),
@@ -103,25 +114,22 @@ defmodule AshAgentTools.Diff do
 
   # -- document loading ---------------------------------------------------
 
-  defp load_symbols!(path) do
-    document = load_document!(path)
-    symbols = Map.fetch!(document, "symbols")
-
-    Enum.reduce(symbols, %{}, fn symbol, acc ->
-      id = Map.fetch!(symbol, "id")
-
-      if Map.has_key?(acc, id) do
-        raise ArgumentError, "#{path}: duplicate symbol id #{inspect(id)}"
-      end
-
-      Map.put(acc, id, symbol)
-    end)
-  end
-
-  defp load_document!(path) do
+  @doc """
+  The symbols of the semantic manifest at `path`, by id. Raises
+  `ArgumentError` as `diff_manifest/2` does.
+  """
+  @spec load_symbols!(String.t()) :: %{String.t() => map()}
+  def load_symbols!(path) do
     case File.read(path) do
       {:ok, contents} ->
-        decode_document!(path, contents)
+        case Jason.decode(contents) do
+          {:ok, document} ->
+            symbols!(document, path)
+
+          {:error, reason} ->
+            raise ArgumentError,
+                  "#{inspect(path)} is not valid JSON: #{Exception.message(reason)}"
+        end
 
       {:error, reason} ->
         raise ArgumentError,
@@ -129,20 +137,36 @@ defmodule AshAgentTools.Diff do
     end
   end
 
-  defp decode_document!(path, contents) do
-    case Jason.decode(contents) do
-      {:ok, %{"symbols" => symbols}} when is_list(symbols) ->
-        Enum.each(symbols, &ensure_symbol!(path, &1))
-        %{"symbols" => symbols}
+  @doc """
+  The symbols of a decoded semantic manifest, by id; `label` names it in
+  errors. Raises `ArgumentError` as `load_symbols!/1` does.
+  """
+  @spec symbols!(term(), String.t()) :: %{String.t() => map()}
+  def symbols!(%{"manifest_version" => @manifest_version, "symbols" => symbols}, label)
+      when is_list(symbols) do
+    Enum.reduce(symbols, %{}, fn symbol, acc ->
+      ensure_symbol!(label, symbol)
+      id = Map.fetch!(symbol, "id")
 
-      {:ok, _} ->
-        raise ArgumentError,
-              "#{inspect(path)} is not a semantic manifest: no \"symbols\" array" <>
-                " (see the RFC's manifest shape, §4.1)"
+      if Map.has_key?(acc, id) do
+        raise ArgumentError, "#{label}: duplicate symbol id #{inspect(id)}"
+      end
 
-      {:error, reason} ->
-        raise ArgumentError, "#{inspect(path)} is not valid JSON: #{Exception.message(reason)}"
-    end
+      Map.put(acc, id, symbol)
+    end)
+  end
+
+  def symbols!(%{"symbols" => symbols} = document, label) when is_list(symbols) do
+    raise ArgumentError,
+          "#{inspect(label)} is a semantic manifest of an unknown version " <>
+            "(manifest_version #{inspect(document["manifest_version"])}; " <>
+            "this tool reads #{inspect(@manifest_version)})"
+  end
+
+  def symbols!(_document, label) do
+    raise ArgumentError,
+          "#{inspect(label)} is not a semantic manifest: no \"symbols\" array" <>
+            " (see the RFC's manifest shape, §4.1)"
   end
 
   defp ensure_symbol!(_path, %{"id" => id}) when is_binary(id), do: :ok

@@ -613,8 +613,23 @@ defmodule AshAgentToolsTest do
       end
     end
 
+    test "raises on a manifest of an unknown version" do
+      path = tmp_file!(Jason.encode!(%{"manifest_version" => "1", "symbols" => []}))
+
+      try do
+        assert_raise ArgumentError, ~r/unknown version/, fn ->
+          AshAgentTools.diff_manifest(@v1, path)
+        end
+      after
+        File.rm(path)
+      end
+    end
+
     test "raises on symbols without a string id" do
-      path = tmp_file!(Jason.encode!(%{"symbols" => [%{"kind" => "resource"}]}))
+      path =
+        tmp_file!(
+          Jason.encode!(%{"manifest_version" => "0", "symbols" => [%{"kind" => "resource"}]})
+        )
 
       try do
         assert_raise ArgumentError, ~r/without a string "id"/, fn ->
@@ -627,7 +642,7 @@ defmodule AshAgentToolsTest do
 
     test "raises on duplicate symbol ids" do
       symbol = %{"id" => "ash:v0:Example.Post#resource", "kind" => "resource", "name" => "Post"}
-      path = tmp_file!(Jason.encode!(%{"symbols" => [symbol, symbol]}))
+      path = tmp_file!(Jason.encode!(%{"manifest_version" => "0", "symbols" => [symbol, symbol]}))
 
       try do
         assert_raise ArgumentError, ~r/duplicate symbol id/, fn ->

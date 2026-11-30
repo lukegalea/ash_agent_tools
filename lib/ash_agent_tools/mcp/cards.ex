@@ -339,6 +339,43 @@ defmodule AshAgentTools.Mcp.Cards do
         []
       ),
       card(
+        "ash_journeys",
+        "List the app's declared user journeys: the surfaces and row actions " <>
+          "each walks, and per locale the approved run that proves it " <>
+          "(proven: commit, run_id, locale) or why it is not proven " <>
+          "(not_proven: reasons). Filter by surface, or give one journey id. " <>
+          "Requires the optional ash_journeys dep. Read-only.",
+        %{
+          "surface" => %{
+            type: "string",
+            description: "Only journeys that open, land on or act on this surface id."
+          },
+          "id" => %{type: "string", description: "One journey id."}
+        },
+        []
+      ),
+      card(
+        "ash_journeys_touched",
+        "Which user journeys a change touches, from two semantic manifests " <>
+          "of the app: OLD written by `mix ash_agent.manifest` before the " <>
+          "change, NEW after it (default: the code as compiled now). Each " <>
+          "journey comes with the changed symbols that tie it: its surfaces, " <>
+          "row actions, actions, resources and policies. Call it before and " <>
+          "after changing UI or Ash code. Read-only.",
+        %{
+          "old" => %{
+            type: "string",
+            description: "The manifest before the change, relative to the project root."
+          },
+          "new" => %{
+            type: "string",
+            description:
+              "The manifest after it, relative to the project root. Omit for the current code."
+          }
+        },
+        ["old"]
+      ),
+      card(
         "ash_gate",
         "Check a tool call against the repository's pre-flight gate rules " <>
           "(DMN tables, evaluated dry): allow, ask, deny or defer, with the " <>

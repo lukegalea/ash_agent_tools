@@ -25,6 +25,9 @@ AshAgentTools.can(MyApp.Post, :approve, %{resource: MyApp.User, id: actor_id})
 
 AshAgentTools.semantic_search("tag")   #=> [%{resource: MyApp.Post, kind: :action, name: :by_tag, ...}]
 AshAgentTools.diff_manifest("old.json", "new.json")  #=> %{summary: %{added: 1, ...}, ...}
+AshAgentTools.semantic_manifest(:my_app)            #=> %{"symbols" => [...], "hashes" => ...}
+AshAgentTools.journeys_touched("before.json", AshAgentTools.semantic_manifest(:my_app))
+                      #=> %{journeys: [%{id: "...", reasons: [%{symbol: ..., change: "changed"}]}]}
 
 {:ok, ctx} = AshAgentTools.context("lib/my_app/accounts/post.ex", 42)
 ctx.module.name        #=> "MyApp.Post"
@@ -42,6 +45,7 @@ AshAgentTools.availability()           #=> which integrations are active, and th
 AshAgentTools.rule_sets()              #=> AshRules bundles: fact schemas, rules, content hashes
 AshAgentTools.evaluate_rules(MyApp.Rules, facts)  #=> dry evaluation: overall + per-rule outcomes
 AshAgentTools.transitions(MyApp.Order) #=> states, transitions, and the Mermaid diagrams
+AshAgentTools.journeys(surface: "users")  #=> {:ok, %{journeys: [%{id: ..., locales: [%{proven: ...}]}]}}
 ```
 
 **Already attached to a running node?** Don't pay a mix boot per query —
@@ -60,7 +64,9 @@ mix ash_agent.validate MyApp.Post create '{"title": "Hi"}' --out report.json
 mix ash_agent.can MyApp.Order approve --actor MyApp.User:8e1c-...   # the verdict, no execution
 mix ash_agent.search tag                     # find symbols by name substring
 mix ash_agent.context lib/my_app/accounts/post.ex:42  # what lives at this position
+mix ash_agent.manifest --out before.json   # the semantic manifest of the compiled app
 mix ash_agent.diff manifest-old.json manifest-new.json
+mix ash_agent.journeys --touched before.json # the journeys a change since before.json touches
 mix ash_agent.runtime snapshot               # also: top 20 | tree MyApp
 mix ash_agent.gaps                           # the kaizen tool-gap digest
 mix ash_agent.laws lib/foo_live.ex           # the iron-law judge (also: --code, --diff, stdin)
@@ -71,6 +77,7 @@ mix ash_agent.graph access_request --version 2   # optional: one definition's gr
 mix ash_agent.instance --key access_request  # optional: in-flight state (read-only)
 mix ash_agent.decisions                      # optional: the DMN catalogue
 mix ash_agent.evaluate surcharge '{"region": "international"}'  # optional: dry evaluation, records nothing
+mix ash_agent.journeys --surface users       # optional: journeys and the run that proves each
 mix ash_agent.edit replace MyApp.Post/attributes/score \
   --body "attribute :score, :integer, allow_nil?: false"   # dry-run; add --write --expected-digest D to apply
 ```
@@ -91,9 +98,9 @@ The tools are one read-only facade (`AshAgentTools`) with three ways in:
   on loopback. It compiles your project and never starts it, so it works
   whether or not your app or Phoenix is running.
 - **Inside ash_ai's MCP router.** With the optional `ash_ai` dependency,
-  `AshAgentTools.AshAi` serves seven of the daemon's tools (`ash_describe`,
+  `AshAgentTools.AshAi` serves nine of the daemon's tools (`ash_describe`,
   `ash_validate`, `ash_can`, `ash_forbidden`, `ash_context`, `ash_search`,
-  `ash_laws`)
+  `ash_laws`, `ash_journeys`, `ash_journeys_touched`)
   from your running app in dev. See [Using it with ash_ai](#using-it-with-ash_ai).
 
 All surfaces return the same JSON-encodable maps. The tool cards (name,
@@ -150,7 +157,8 @@ if Application.compile_env(:my_app, :dev_routes) do
       otp_app: :my_app,
       protocol_version_statement: "2024-11-05",
       actions: [{AshAgentTools.AshAi.Tools, :*}],
-      tools: [:ash_describe, :ash_validate, :ash_can, :ash_forbidden, :ash_context, :ash_search]
+      tools: [:ash_describe, :ash_validate, :ash_can, :ash_forbidden, :ash_context,
+              :ash_search, :ash_laws, :ash_journeys, :ash_journeys_touched]
   end
 end
 ```
@@ -174,7 +182,9 @@ What runs where: inside the app the tools run in your app's VM.
 `ash_describe`, `ash_validate`, `ash_forbidden`, `ash_context` and
 `ash_search` read compiled DSL only. `ash_can` reads the actor record (and,
 for update/destroy, the target record) with an unauthorized `Ash.get`, so
-it reads your dev data; it never runs the action. Every action refuses
+it reads your dev data; it never runs the action. `ash_journeys` reads the
+journeys lock and approved runs under the project root, and
+`ash_journeys_touched` reads manifest files there. Every action refuses
 when `Mix` is not loaded, as in a release. The daemon-only tools
 (`ash_daemon_status`, `ash_reload`) and the optional concept tools are not
 part of the adapter, and the adapter's own domain and resource are left
@@ -264,12 +274,29 @@ out of discovery.
 - **In-VM bootstrap** — `eval_docs/0` returns the exact snippets an agent
   attached to a running node should evaluate to use every function
   instantly, skipping the seconds-to-minutes per-query mix boot.
+- **Semantic manifests** — `semantic_manifest/1` (`mix ash_agent.manifest`)
+  writes one document for a compiled app: its resources, actions, policies
+  (as shape: bypass, condition and check descriptions), A2UI surfaces and
+  row actions, and journeys with the symbols each references, as symbols
+  with the `ash:v0:<Module>#<dsl_path>/<name>` ids and `identity`/`shape`/
+  `content` digests proposed in the *Spark/Ash Semantic Manifest, v0* RFC.
+  Canonical JSON, no spans: two builds of the same code are the same bytes.
 - **Manifest diffing** — `diff_manifest/2` structurally diffs two
-  semantic-manifest JSON documents by stable symbol id (the
-  `ash:v0:<Module>#<dsl_path>/<name>` grammar proposed in the *Spark/Ash
-  Semantic Manifest, v0* RFC) into added/removed/changed symbol sets.
-  Works on hand-authored fixtures today; the RFC's `--semantic` exporter is
-  future work.
+  semantic-manifest JSON documents by stable symbol id into
+  added/removed/changed symbol sets. A document of an unknown
+  `manifest_version`, or one that is not JSON, is an error.
+- **Journeys** — with the optional `ash_journeys` dep, `journeys/1`
+  (`mix ash_agent.journeys`) lists the declared journeys, the surfaces and
+  row actions each walks, and per locale the approved run that proves it
+  (`proven: {commit, run_id, locale, browser}`, from
+  `AshJourneys.Index.status/5`) or why it is not (`not_proven: [reasons]`);
+  an unknown surface or id answers with `did_you_mean`.
+  `journeys_touched/2` (`mix ash_agent.journeys --touched OLD`) takes two
+  semantic manifests, before and after a change, and names the journeys
+  the change touches, each with the changed symbols that tie it (its
+  surfaces, the row actions on tables it shows, the actions, resources and
+  policies behind the row actions it takes). An unreadable or unknown
+  manifest is an error, never "no journey touched".
 - **Trace reduction** — `explain_trace/2` turns an OpenTelemetry span list
   into a budget-bounded report: errors innermost first, queries with
   structural **N+1 detection**, policies, notifications, async branches,
@@ -354,7 +381,9 @@ out of discovery.
   `ash_process_instance`, `ash_decisions`, `ash_decision_evaluate`,
   `ash_laws` (the deterministic iron-laws judge, no model: a snippet, a
   project file or a diff in, the `mix ash_agent.laws` report out),
-  `ash_daemon_status`, and `ash_reload`.
+  `ash_journeys` (the declared journeys and the run that proves each),
+  `ash_journeys_touched` (the journeys a change between two semantic
+  manifests touches), `ash_daemon_status`, and `ash_reload`.
   Same compile-only boot contract as
   the tasks — the mix boot is paid once at daemon start, every tool call is
   an in-memory read — plus a debounced `lib/`/`config/` file watcher that
@@ -442,10 +471,10 @@ pure Elixir, and already in most Ash projects' graphs via igniter). The
 BEAM runtime tools use observer_cli 2.0 (+ recon) when the **host
 application** ships them — both are optional, dev-only, and never pulled in
 by this package; without them the built-in backends answer. The same holds
-for the **concept tooling**: `ash_rules`, `ash_bpmn` and `ash_decisions`
-(GitHub: `lukegalea/…`) and `ash_state_machine` (hex, `~> 0.2.13`) are
-optional — add the dep in your app and the rules/transitions/processes/
-decisions tools activate; omit one and those tools answer with a structured
+for the **concept tooling**: `ash_rules`, `ash_bpmn`, `ash_decisions` and
+`ash_journeys` (GitHub: `lukegalea/…`) and `ash_state_machine` (hex,
+`~> 0.2.13`) are optional — add the dep in your app and the rules/
+transitions/processes/decisions/journeys tools activate; omit one and those tools answer with a structured
 install hint while this package keeps compiling with zero forced
 dependencies.
 
