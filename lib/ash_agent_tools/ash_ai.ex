@@ -10,10 +10,11 @@ if Code.ensure_loaded?(AshAi) do
     The read-only ash_agent_tools tools as an ash_ai tool domain, for
     serving them from ash_ai's MCP router inside your app in dev.
 
-    Seven tools, named and described exactly as on the `mix ash_agent.serve`
+    Nine tools, named and described exactly as on the `mix ash_agent.serve`
     daemon (the descriptions come from `AshAgentTools.Mcp.Cards`):
     `ash_describe`, `ash_validate`, `ash_can`, `ash_forbidden`,
-    `ash_context`, `ash_search` and `ash_laws`. Each is a generic action on
+    `ash_context`, `ash_search`, `ash_laws`, `ash_journeys` and
+    `ash_journeys_touched`. Each is a generic action on
     `AshAgentTools.AshAi.Tools` that calls the same dispatch the daemon uses
     and returns the daemon's JSON shape.
 
@@ -25,7 +26,8 @@ if Code.ensure_loaded?(AshAi) do
               otp_app: :my_app,
               protocol_version_statement: "2024-11-05",
               actions: [{AshAgentTools.AshAi.Tools, :*}],
-              tools: [:ash_describe, :ash_validate, :ash_can, :ash_forbidden, :ash_context, :ash_search, :ash_laws]
+              tools: [:ash_describe, :ash_validate, :ash_can, :ash_forbidden, :ash_context,
+                      :ash_search, :ash_laws, :ash_journeys, :ash_journeys_touched]
           end
         end
 
@@ -33,12 +35,15 @@ if Code.ensure_loaded?(AshAi) do
     `ash_validate`, `ash_forbidden`, `ash_context` and `ash_search` read
     compiled DSL only. `ash_can` reads the actor record (and, for
     update/destroy, the target record) with an unauthorized `Ash.get`, so
-    it touches your dev data. It never runs the action.
+    it touches your dev data. It never runs the action. `ash_journeys`
+    reads the journeys lock and approved runs under the project root, and
+    `ash_journeys_touched` reads manifest files there (without ash_journeys,
+    `ash_journeys` answers with the install hint).
 
     Every action refuses when `Mix` is not loaded, as in a release: these
     are dev tools. The daemon-only tools (`ash_daemon_status`,
-    `ash_reload`) and the optional concept tools (rules, BPMN, decisions)
-    are not part of this domain.
+    `ash_reload`) and the optional concept tools for rules, BPMN and
+    decisions are not part of this domain.
     """
 
     use Ash.Domain,
@@ -74,6 +79,14 @@ if Code.ensure_loaded?(AshAi) do
 
       tool :ash_laws, AshAgentTools.AshAi.Tools, :ash_laws do
         description Cards.description("ash_laws")
+      end
+
+      tool :ash_journeys, AshAgentTools.AshAi.Tools, :ash_journeys do
+        description Cards.description("ash_journeys")
+      end
+
+      tool :ash_journeys_touched, AshAgentTools.AshAi.Tools, :ash_journeys_touched do
+        description Cards.description("ash_journeys_touched")
       end
     end
 

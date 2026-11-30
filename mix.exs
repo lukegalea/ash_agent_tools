@@ -109,6 +109,14 @@ defmodule AshAgentTools.MixProject do
       # still work and the digest functions raise the "add the dep" error.
       {:ash_judgments, github: "lukegalea/ash_judgments", optional: true},
 
+      # Optional journeys tooling (`AshAgentTools.Journeys`): the declared
+      # journeys, the run that proves each, and the journeys a change between
+      # two semantic manifests touches. ash_a2ui is ash_journeys' own optional
+      # dependency; declaring it here puts the A2UI surfaces (and the row
+      # actions journeys name) into the semantic manifest and the tests.
+      {:ash_journeys, github: "lukegalea/ash_journeys", optional: true},
+      {:ash_a2ui, github: "lukegalea/ash_a2ui", optional: true},
+
       # Test workhorse: the ash_bpmn/ash_decisions resource macros are
       # AshPostgres by construction (`repo:` is a required option), so the
       # BPMN/decision tooling tests run against a real PostgreSQL through a

@@ -123,6 +123,30 @@ if Code.ensure_loaded?(AshAi) do
 
         run {Run, tool: "ash_laws"}
       end
+
+      action :ash_journeys, :map do
+        description Cards.description("ash_journeys")
+
+        argument :surface, :string,
+          description: Cards.argument_description("ash_journeys", "surface")
+
+        argument :id, :string, description: Cards.argument_description("ash_journeys", "id")
+
+        run {Run, tool: "ash_journeys"}
+      end
+
+      action :ash_journeys_touched, :map do
+        description Cards.description("ash_journeys_touched")
+
+        argument :old, :string,
+          allow_nil?: false,
+          description: Cards.argument_description("ash_journeys_touched", "old")
+
+        argument :new, :string,
+          description: Cards.argument_description("ash_journeys_touched", "new")
+
+        run {Run, tool: "ash_journeys_touched"}
+      end
     end
   end
 end

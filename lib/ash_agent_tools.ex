@@ -438,7 +438,7 @@ defmodule AshAgentTools do
 
       iex> report = AshAgentTools.availability()
       iex> Enum.count(report.integrations)
-      5
+      6
 
   """
   @spec availability() :: map()
@@ -478,10 +478,10 @@ defmodule AshAgentTools do
   symbol sets (plus counts in `summary`). "Changed" compares each symbol's
   content per RFC §4.4 — everything except `hashes`, `span`, and
   `property_spans` — so moved declarations do not count as changes and
-  hand-authored fixtures with placeholder hashes diff correctly. Works on
-  hand-authored manifest documents today; the RFC's
-  `mix ash.manifest.dump --semantic` exporter is future work. Raises
-  `ArgumentError` for unreadable files, invalid JSON, or documents without
+  hand-authored fixtures with placeholder hashes diff correctly. Reads the
+  manifests `semantic_manifest/1` builds (`mix ash_agent.manifest`) and
+  hand-authored ones. Raises `ArgumentError` for unreadable files, invalid
+  JSON, a manifest version it does not know, or documents without
   well-formed symbol ids.
 
   ## Examples
@@ -497,6 +497,33 @@ defmodule AshAgentTools do
   """
   @spec diff_manifest(String.t(), String.t()) :: map()
   def diff_manifest(old_path, new_path), do: AshAgentTools.Diff.diff_manifest(old_path, new_path)
+
+  @doc """
+  The semantic manifest of a compiled application: its resources, actions,
+  policies, A2UI surfaces and row actions, and journeys, as RFC v0 symbols
+  with their digests. Deterministic: two builds of the same code are equal.
+  See `AshAgentTools.SemanticManifest`.
+  """
+  @spec semantic_manifest(atom()) :: map()
+  def semantic_manifest(otp_app), do: AshAgentTools.SemanticManifest.build(otp_app)
+
+  @doc """
+  The journeys a change touches, from two semantic manifests of the
+  application (before and after), each with the reasons that tie it to the
+  change. An unreadable or unknown manifest raises `ArgumentError`. See
+  `AshAgentTools.JourneyImpact`.
+  """
+  @spec journeys_touched(String.t() | map(), String.t() | map()) :: map()
+  def journeys_touched(old, new), do: AshAgentTools.JourneyImpact.touched(old, new)
+
+  @doc """
+  The declared journeys, with what each walks and, per locale, the approved
+  run that proves it or the reasons it is not proven. Options `:surface` and
+  `:id` narrow the list. Requires the optional ash_journeys dep. See
+  `AshAgentTools.Journeys`.
+  """
+  @spec journeys(keyword()) :: {:ok, map()} | {:error, map()}
+  def journeys(opts \\ []), do: AshAgentTools.Journeys.journeys(opts)
 
   @doc """
   Returns the Ash context for a position in a source file.
@@ -675,7 +702,10 @@ defmodule AshAgentTools do
         AshAgentTools.can(MyApp.Post, :approve, %{resource: MyApp.User, id: actor_id})
                                                               # the actor-aware verdict WITHOUT running: %{allowed: ..., verdict: ..., per_policy: [...]}
         AshAgentTools.semantic_search("tag")                  # symbol hits across resources: resource, kind, name, type, source
+        AshAgentTools.semantic_manifest(:my_app)              # the compiled app as RFC v0 symbols with digests (deterministic)
         AshAgentTools.diff_manifest("old.json", "new.json")   # semantic-manifest diff by stable symbol id
+        AshAgentTools.journeys_touched("old.json", AshAgentTools.semantic_manifest(:my_app))
+                                                              # the journeys a change touches, each with the changed symbols that tie it
         AshAgentTools.context("lib/my_app/accounts/post.ex", 42)
                                                               # {:ok, %{module, match, nearest, references, manifests}} for a file position
         AshAgentTools.explain_trace(spans)                    # trace reduction: errors, queries (N+1 flagged), policies, budget-bounded
@@ -696,6 +726,7 @@ defmodule AshAgentTools do
         AshAgentTools.process_instance(instance_id: id)       # in-flight: tokens, open human tasks, candidates (read-only)
         AshAgentTools.decisions()                             # DMN catalogue: keys, drafts, declared decisions
         AshAgentTools.decision_evaluate("surcharge", inputs)  # dry evaluation, record: false — never an Evaluation row
+        AshAgentTools.journeys(surface: "users")              # declared journeys: what each walks, the run that proves it per locale
 
     Runtime state (the other half of debugging — pair with a trace via
     trace_id): `AshAgentTools.Runtime.snapshot()`, `AshAgentTools.Runtime.top(20)`,

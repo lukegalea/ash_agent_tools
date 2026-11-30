@@ -27,13 +27,15 @@ defmodule AshAgentTools.Mcp.Tools do
   | `ash_decisions` | `decisions/2` — optional `ash_decisions`: the catalogue |
   | `ash_decision_evaluate` | `decision_evaluate/3` — dry evaluation, `record: false` |
   | `ash_laws` | `Laws.judge/2` — the deterministic iron-laws judge, no model |
+  | `ash_journeys` | `journeys/1` — optional `ash_journeys`: journeys and their proof |
+  | `ash_journeys_touched` | `journeys_touched/2` — journeys a change touches, over two semantic manifests |
   | `ash_gate` | `AshAgentTools.Gate.check/2` — the pre-flight gate; appends its audit line |
   | `ash_daemon_status` | `AshAgentTools.Daemon.Runtime.status/1` |
   | `ash_reload` | `AshAgentTools.Daemon.Runtime.request_reload/2` |
 
-  `ash_diff` is deliberately deferred: it reads semantic-manifest files the
-  RFC exporter does not emit yet (`mix ash.manifest.dump --semantic` is
-  future work). All tools are read-only: nothing executes, and nothing
+  `ash_diff` is not served: `ash_journeys_touched` answers the question an
+  agent asks of a manifest diff, and `mix ash_agent.diff` gives the whole
+  diff. All tools are read-only: nothing executes, and nothing
   writes except `ash_gate`'s audit line.
 
   Failures follow the mix tasks' structured-error pattern: a bad resource,
@@ -132,6 +134,8 @@ defmodule AshAgentTools.Mcp.Tools do
   defp more_tools("ash_decision_evaluate", args), do: decision_evaluate(args)
 
   defp more_tools("ash_laws", args), do: laws(args)
+  defp more_tools("ash_journeys", args), do: journeys(args)
+  defp more_tools("ash_journeys_touched", args), do: journeys_touched(args)
 
   defp more_tools("ash_gate", %{"request" => %{} = request}),
     do: {:ok, AshAgentTools.Gate.check(request)}
@@ -442,6 +446,51 @@ defmodule AshAgentTools.Mcp.Tools do
     end
   end
 
+  defp journeys(%{} = args) do
+    with {:ok, surface} <- optional_string(args["surface"], "surface"),
+         {:ok, id} <- optional_string(args["id"], "id") do
+      AshAgentTools.journeys(surface: surface, id: id)
+    end
+  end
+
+  # Manifests are project files, read like `ash_laws`' `file`; the new side
+  # defaults to the manifest of the code as compiled now.
+  defp journeys_touched(%{} = args) do
+    with {:ok, old} <- required_string(args["old"], "old"),
+         {:ok, old, _relative} <- project_file(old),
+         {:ok, new} <- optional_string(args["new"], "new"),
+         {:ok, new} <- optional_project_file(new) do
+      safely(nil, nil, fn ->
+        new = new || AshAgentTools.semantic_manifest(Mix.Project.config()[:app])
+        AshAgentTools.journeys_touched(old, new)
+      end)
+    end
+  end
+
+  defp optional_project_file(nil), do: {:ok, nil}
+
+  defp optional_project_file(path) do
+    with {:ok, real, _relative} <- project_file(path), do: {:ok, real}
+  end
+
+  # `path` resolved under the project root (the VM's working directory), every
+  # symlink followed, so nothing outside the root is read.
+  defp project_file(path) do
+    cwd = File.cwd!()
+
+    with {:ok, root} <- real_path(cwd, 0),
+         {:ok, real} <- real_path(Path.expand(path, cwd), 0),
+         true <- real == root or String.starts_with?(real, root <> "/") do
+      {:ok, real, Path.relative_to(real, root)}
+    else
+      {:error, reason} when is_atom(reason) ->
+        {:error, %{error: "cannot read #{path}: #{:file.format_error(reason)}", did_you_mean: []}}
+
+      _ ->
+        {:error, %{error: "file must be inside the project root: #{path}", did_you_mean: []}}
+    end
+  end
+
   # The deterministic judge: pure text in, the report out. A `file` is read
   # from the project root (the VM's working directory) and nothing outside it.
   defp laws(%{} = args) do
@@ -483,19 +532,15 @@ defmodule AshAgentTools.Mcp.Tools do
   end
 
   defp laws_file(path) when is_binary(path) and path != "" do
-    cwd = File.cwd!()
+    with {:ok, real, relative} <- project_file(path) do
+      case File.read(real) do
+        {:ok, text} ->
+          {:ok, {text, relative, false}}
 
-    with {:ok, root} <- real_path(cwd, 0),
-         {:ok, real} <- real_path(Path.expand(path, cwd), 0),
-         true <- real == root or String.starts_with?(real, root <> "/"),
-         {:ok, text} <- File.read(real) do
-      {:ok, {text, Path.relative_to(real, root), false}}
-    else
-      {:error, reason} when is_atom(reason) ->
-        {:error, %{error: "cannot read #{path}: #{:file.format_error(reason)}", did_you_mean: []}}
-
-      _ ->
-        {:error, %{error: "file must be inside the project root: #{path}", did_you_mean: []}}
+        {:error, reason} ->
+          {:error,
+           %{error: "cannot read #{path}: #{:file.format_error(reason)}", did_you_mean: []}}
+      end
     end
   end
 
