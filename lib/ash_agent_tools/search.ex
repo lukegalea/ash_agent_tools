@@ -210,15 +210,7 @@ defmodule AshAgentTools.Search do
 
   defp validate_kinds!(kinds) when is_list(kinds) do
     MapSet.new(kinds, fn kind ->
-      normalized =
-        cond do
-          is_atom(kind) and kind in valid_kinds() -> kind
-          is_binary(kind) and Map.has_key?(@kind_lookup, kind) -> Map.fetch!(@kind_lookup, kind)
-          is_binary(kind) and kind in dynamic_kind_names() -> String.to_atom(kind)
-          true -> raise ArgumentError, unknown_kind_message(kind)
-        end
-
-      normalized
+      normalize_kind(kind) || raise ArgumentError, unknown_kind_message(kind)
     end)
   end
 
@@ -239,7 +231,15 @@ defmodule AshAgentTools.Search do
     end
   end
 
-  defp dynamic_kind_names, do: Enum.map(dynamic_kinds(), &Atom.to_string/1)
+  # A kind named by string resolves to an atom that already exists (a core kind, or an
+  # extension section a loaded resource projects); an unknown name is nil, never a new atom.
+  defp normalize_kind(kind) when is_atom(kind), do: if(kind in valid_kinds(), do: kind)
+
+  defp normalize_kind(kind) when is_binary(kind) do
+    Map.get(@kind_lookup, kind) || Enum.find(dynamic_kinds(), &(Atom.to_string(&1) == kind))
+  end
+
+  defp normalize_kind(_kind), do: nil
 
   defp kind_allowed?(_result, nil), do: true
   defp kind_allowed?(result, kinds), do: MapSet.member?(kinds, result.kind)

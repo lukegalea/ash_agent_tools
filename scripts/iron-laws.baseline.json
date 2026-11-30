@@ -1,0 +1,56 @@
+[
+  {
+    "law": "10",
+    "file": "lib/ash_agent_tools/symbols.ex",
+    "text": "String.to_atom(dsl_path),",
+    "reason": "Reviewed 2026-11-30. Not user input: the string is built from a loaded resource's compiled DSL (its extension module and section path), so the atoms it can make are bounded by the code that is loaded. The symbol kind is an atom by contract (search filters on it)."
+  },
+  {
+    "law": "10",
+    "file": "lib/ash_agent_tools/symbols.ex",
+    "text": "value -> String.to_atom(to_string(value))",
+    "reason": "Reviewed 2026-11-30. Not user input: the value is an entity's name field read from a loaded resource's compiled DSL, so the atoms it can make are bounded by the code that is loaded. The symbol name is an atom by contract."
+  },
+  {
+    "law": "11",
+    "file": "lib/ash_agent_tools/kaizen.ex",
+    "text": "def handle_event(@event_name, _measurements, metadata, _config) do",
+    "reason": "Reviewed 2026-11-30. False positive: this is a :telemetry handler (handle_event/4), not a LiveView event handler. It counts tool gaps in ETS and is not an endpoint."
+  },
+  {
+    "law": "14",
+    "file": "lib/ash_agent_tools/laws.ex",
+    "text": "\"Task.start(_link)/1 is outside any supervision tree — failures vanish; run under \" <>",
+    "reason": "Reviewed 2026-11-30. False positive: law 14's own hint text in the law registry, a string literal rather than a call."
+  },
+  {
+    "law": "21",
+    "file": "lib/ash_agent_tools/laws.ex",
+    "text": "\"assign_new in a LiveView re-runs on every mount and obscures state; assign the \" <>",
+    "reason": "Reviewed 2026-11-30. False positive: law 21's own summary text in the law registry, a string literal rather than a call."
+  },
+  {
+    "law": "21",
+    "file": "lib/ash_agent_tools/laws.ex",
+    "text": "\"assign_new re-runs per mount and silently hides where state comes from; assign \" <>",
+    "reason": "Reviewed 2026-11-30. False positive: law 21's own hint text in the law registry, a string literal rather than a call."
+  },
+  {
+    "law": "21",
+    "file": "lib/ash_agent_tools/laws.ex",
+    "text": "title: \"Never assign_new for per-mount values\",",
+    "reason": "Reviewed 2026-11-30. False positive: law 21's own title in the law registry, a string literal rather than a call."
+  },
+  {
+    "law": "21",
+    "file": "lib/ash_agent_tools/laws.ex",
+    "text": "\"value directly (assign_new is for LiveComponents reading from their parent)\"",
+    "reason": "Reviewed 2026-11-30. False positive: law 21's own hint text in the law registry, a string literal rather than a call."
+  },
+  {
+    "law": "23",
+    "file": "lib/mix/tasks/ash_agent.runtime.ex",
+    "text": "Mix.Task.run(\"app.start\")",
+    "reason": "Reviewed 2026-11-30. Deliberate: `mix ash_agent.runtime` observes the running application (its processes, supervision trees and ETS tables), so it has to boot it; the moduledoc says so. The introspection tasks that only need compiled DSL run under app.config."
+  }
+]
