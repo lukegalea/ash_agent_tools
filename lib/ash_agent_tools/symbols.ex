@@ -181,7 +181,9 @@ defmodule AshAgentTools.Symbols do
   # this is introspection over foreign DSLs, and a weird extension must
   # degrade, not crash.
   defp sections_of(extension) do
-    if function_exported?(extension, :sections, 0) do
+    # function_exported?/3 does not load the module; an extension no other code
+    # has touched yet would otherwise project nothing, depending on load order.
+    if Code.ensure_loaded?(extension) and function_exported?(extension, :sections, 0) do
       extension.sections()
     else
       []

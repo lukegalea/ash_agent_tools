@@ -47,8 +47,9 @@ defmodule AshAgentTools.NamePathTest do
 
     test "unknown modules raise with did_you_mean" do
       # User joined the loaded set, so it joined the candidates — Post stays
-      # the closest match and comes first.
-      assert_raise ArgumentError, ~r/did you mean: \["Post", "User"\]/, fn ->
+      # the closest match and comes first. The journeys fixtures' Team joined
+      # them too.
+      assert_raise ArgumentError, ~r/did you mean: \["Post", "User", "Team"\]/, fn ->
         AshAgentTools.resolve("Pst/actions/read")
       end
     end
