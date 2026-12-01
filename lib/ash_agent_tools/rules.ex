@@ -107,8 +107,11 @@ if Code.ensure_loaded?(AshRules) do
     predicates and subjects are matched to the bundle's existing atoms (an
     existing-atom conversion, so nothing is added to the atom table), and
     values are converted to the fact schema's declared types through
-    `AshRules.Ir.Fact.decode_value/2` — the library's own admission
-    conversion — before evaluation.
+    `AshRules.Ir.Fact.decode_value/2` — the library's own runtime
+    conversion, which makes no atoms — before evaluation. A value outside an
+    atom fact's `one_of` raises; a value of an atom fact without `one_of`
+    that names no existing atom matches no rule, as a fact that is present
+    with another value, and reports as the string it was given.
 
     Pure: the evaluation touches only the triples you provide, never the
     host's data. Raises `ArgumentError` for unknown modules, unreadable or
@@ -235,15 +238,17 @@ if Code.ensure_loaded?(AshRules) do
 
     defp predicate_atom!(_bundle, predicate), do: predicate
 
-    # Values arrive as decoded JSON; the schema's declared type says what
-    # they must become (atom facts from strings, ISO dates, ...). The
-    # conversion is the library's own admission codec.
+    # Values arrive as decoded JSON; the schema's fact entry says what they
+    # must become (atom facts from strings, ISO dates, ...). The conversion is
+    # the library's runtime decoder, which makes no atoms: a value outside an
+    # atom fact's `one_of` raises, and a name with no atom yet stays a value no
+    # rule can match (`AshRules.Ir.UnseenAtom`), present rather than missing.
     defp decode_value!(bundle, predicate, value) do
       atom_predicate = predicate_atom!(bundle, predicate)
 
       case AshRules.Ir.FactSchema.fetch(bundle.fact_schema, atom_predicate) do
         {:ok, fact} ->
-          case AshRules.Ir.Fact.decode_value(fact.type, value) do
+          case AshRules.Ir.Fact.decode_value(fact, value) do
             {:ok, decoded} -> decoded
             {:error, message} -> raise ArgumentError, "#{fact.name}: #{message}"
           end
@@ -310,7 +315,7 @@ if Code.ensure_loaded?(AshRules) do
         gap: requirement.gap,
         outcome: requirement.outcome,
         message: requirement.message,
-        bindings: Enum.map(requirement.bindings, &Types.to_json_safe/1),
+        bindings: Enum.map(requirement.bindings, &binding_entry/1),
         consumed_facts: Enum.map(requirement.consumed_facts, &triple/1),
         probed_facts: Enum.map(requirement.probed_facts, &triple/1),
         missing_facts: Enum.map(requirement.missing_facts, &triple/1)
@@ -321,8 +326,15 @@ if Code.ensure_loaded?(AshRules) do
       do: %{
         subject: Types.to_json_safe(subject),
         predicate: name,
-        value: Types.to_json_safe(value)
+        value: json_value(value)
       }
+
+    defp binding_entry(binding),
+      do: Map.new(binding, fn {name, value} -> {Types.to_json_safe(name), json_value(value)} end)
+
+    # An atom fact value with no atom yet reports as its name, as the atom would.
+    defp json_value(%AshRules.Ir.UnseenAtom{name: name}), do: name
+    defp json_value(value), do: Types.to_json_safe(value)
 
     defp fact_entry(fact) do
       %{

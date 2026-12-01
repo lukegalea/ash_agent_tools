@@ -133,6 +133,60 @@ defmodule AshAgentTools.RulesTest do
       end
     end
 
+    test "a value outside an atom fact's one_of raises without making an atom" do
+      value = "agent_status_#{System.unique_integer([:positive])}"
+
+      assert_raise ArgumentError, ~r/status: value .* is outside one_of/, fn ->
+        AshAgentTools.evaluate_rules(KYC, [{"customer", "status", value}])
+      end
+
+      assert_raise ArgumentError, fn -> String.to_existing_atom(value) end
+    end
+
+    test "an atom value with no atom yet is present with another value" do
+      facts = fn jurisdiction ->
+        [
+          {"customer", "status", "active"},
+          {"customer", "jurisdiction", jurisdiction},
+          {"customer", "has_valid_kyc", false}
+        ]
+      end
+
+      unseen = "agent_jurisdiction_#{System.unique_integer([:positive])}"
+      report = AshAgentTools.evaluate_rules(KYC, facts.(unseen))
+
+      # As for a jurisdiction that is an atom already but not the regulated one:
+      # the fact is there, so the rule does not apply, and nothing is missing.
+      assert report == AshAgentTools.evaluate_rules(KYC, facts.("suspended"))
+      finding = Enum.find(report.requirements, &(&1.rule_id == "kyc.valid_required"))
+      assert finding.outcome == :not_applicable
+      assert report.missing_facts == []
+      assert_raise ArgumentError, fn -> String.to_existing_atom(unseen) end
+    end
+
+    test "an atom value with no atom yet joins, and reports as its name" do
+      [team, other] = for _ <- 1..2, do: "agent_team_#{System.unique_integer([:positive])}"
+      path = team_bundle_fixture!()
+
+      try do
+        shared = AshAgentTools.evaluate_rules(path, [{"x", "team", team}, {"y", "team", team}])
+        assert shared.overall == :noncompliant
+        assert [finding] = shared.requirements
+        assert finding.bindings == [%{"team" => team}]
+        assert Enum.all?(finding.consumed_facts, &(&1.value == team))
+        assert Jason.encode!(shared) =~ ~s("#{team}")
+
+        apart = AshAgentTools.evaluate_rules(path, [{"x", "team", team}, {"y", "team", other}])
+        assert apart.overall != :noncompliant
+      after
+        File.rm(path)
+      end
+
+      for name <- [team, other] do
+        assert_raise ArgumentError, fn -> String.to_existing_atom(name) end
+      end
+    end
+
     test "evaluates a bundle JSON document without any module" do
       path = bundle_fixture!()
 
@@ -159,6 +213,41 @@ defmodule AshAgentTools.RulesTest do
     test "the result is JSON-encodable" do
       report = AshAgentTools.evaluate_rules(KYC, [{"customer", "status", "active"}])
       assert is_binary(Jason.encode!(report))
+    end
+
+    defp team_bundle_fixture! do
+      path =
+        Path.join(
+          System.tmp_dir!(),
+          "ash_agent_tools_team_bundle_#{System.unique_integer([:positive])}.json"
+        )
+
+      value = %{"var" => "team"}
+
+      document =
+        Jason.encode!(%{
+          "revision" => "1",
+          "combining" => "deny_overrides",
+          "fact_schema" => [%{"name" => "team", "type" => "atom"}],
+          "rules" => [
+            %{
+              "id" => "team.shared",
+              "name" => "x and y share a team",
+              "revision" => "1",
+              "severity" => "low",
+              "applicability" => [
+                %{"op" => "has", "subject" => "x", "name" => "team", "value" => value}
+              ],
+              "failure_conditions" => [
+                %{"op" => "has", "subject" => "y", "name" => "team", "value" => value}
+              ],
+              "outcome" => %{"outcome" => "noncompliant", "gap" => "team.shared"}
+            }
+          ]
+        })
+
+      File.write!(path, document)
+      path
     end
 
     defp bundle_fixture! do
