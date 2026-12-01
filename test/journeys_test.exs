@@ -21,6 +21,8 @@ defmodule AshAgentTools.JourneysTest do
   @surface @member <> "#a2ui/people"
   @deactivate_row @surface <> "/row_actions/people.deactivate"
   @deactivate_journey "ash:v0:AshAgentTools.Test.Journeys.Offboarding#journeys/deactivate_a_person"
+  @team "ash:v0:AshAgentTools.Test.Journeys.Team"
+  @team_journey "ash:v0:AshAgentTools.Test.Journeys.Teams#journeys/set_up_a_team"
 
   setup context do
     root = Runs.root(context)
@@ -217,6 +219,43 @@ defmodule AshAgentTools.JourneysTest do
              }
     end
 
+    test "a change to the action a journey's form submit runs", %{root: root} do
+      old = manifest()
+      new = edit(old, @team <> "#actions/create", &Map.put(&1, "steps", ["Some.Validation"]))
+
+      assert %{journeys: [%{id: "set_up_a_team", symbol: @team_journey, reasons: [reason]}]} =
+               touched(root, old, new)
+
+      assert reason == %{
+               symbol: @team <> "#actions/create",
+               kind: "action",
+               change: "changed",
+               via: []
+             }
+    end
+
+    test "a policy added to the resource a journey's form submit runs on", %{root: root} do
+      old = manifest()
+      policy = @team <> "#policies/0"
+
+      new =
+        Map.update!(old, "symbols", fn symbols ->
+          [
+            %{"id" => policy, "kind" => "policy", "name" => "0", "dsl_path" => ["policies"]}
+            | symbols
+          ]
+        end)
+
+      assert %{journeys: [%{id: "set_up_a_team", reasons: [reason]}]} = touched(root, old, new)
+
+      assert reason == %{
+               symbol: policy,
+               kind: "policy",
+               change: "added",
+               via: [@team <> "#resource"]
+             }
+    end
+
     test "a change to the journey itself", %{root: root} do
       old = manifest()
       new = edit(old, @deactivate_journey, &Map.put(&1, "declaration_hash", "other"))
@@ -269,7 +308,7 @@ defmodule AshAgentTools.JourneysTest do
   describe "the declared journeys and their proof" do
     test "a journey with no approved run is not proven, with the reason" do
       assert {:ok, %{journeys: journeys}} = AshAgentTools.journeys()
-      assert Enum.map(journeys, & &1.id) == ["deactivate_a_person", "open_home"]
+      assert Enum.map(journeys, & &1.id) == ["deactivate_a_person", "open_home", "set_up_a_team"]
 
       for journey <- journeys, locale <- journey.locales do
         assert %{not_proven: [_ | _], refusal: :unapproved} = locale
@@ -278,7 +317,7 @@ defmodule AshAgentTools.JourneysTest do
     end
 
     test "an approved run proves its journey in its locale, by its commit and run", %{root: root} do
-      Runs.approve!(root, "deactivate_a_person", "en", "run-7")
+      Runs.approve!(root, "deactivate_a_person", "en", "ci-7")
 
       assert {:ok, %{journeys: [journey]}} = AshAgentTools.journeys(id: "deactivate_a_person")
       assert journey.surfaces == ["people"]
@@ -290,7 +329,7 @@ defmodule AshAgentTools.JourneysTest do
 
       assert %{
                locale: "en",
-               proven: %{commit: commit, run_id: "run-7", locale: "en"},
+               proven: %{commit: commit, run_id: "ci-7", locale: "en"},
                title: "Deactivate a person"
              } = en
 

@@ -9,5 +9,6 @@ defmodule AshAgentTools.Test.Journeys.Domain do
   resources do
     resource AshAgentTools.Test.Journeys.Member
     resource AshAgentTools.Test.Journeys.Ledger
+    resource AshAgentTools.Test.Journeys.Team
   end
 end

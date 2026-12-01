@@ -46,8 +46,8 @@ defmodule AshAgentTools.SemanticManifest do
       the surface, row action, action and resource symbols it depends on.
       Those are the surfaces it walks; every row action of a table it shows
       (a figure frames it, or it takes a row action on it), since each
-      draws a button there; and for each row action it takes, the Ash action
-      and resource that run it.
+      draws a button there; and for each row action it takes and each form
+      it submits, the Ash action and resource that run it.
       Present when ash_journeys is loaded and journeys are configured.
 
   Building raises `ArgumentError` when something a symbol depends on cannot be
@@ -170,7 +170,8 @@ defmodule AshAgentTools.SemanticManifest do
   defp referenced_resources(surfaces, journeys) do
     for(surface <- surfaces, {resource, _read} <- surface_reads(surface), do: resource) ++
       for(surface <- surfaces, row <- surface.row_actions, do: row.resource) ++
-      for {_journey, refs} <- journeys, row <- refs.row_actions, do: row.resource
+      for({_journey, refs} <- journeys, row <- refs.row_actions, do: row.resource) ++
+      for {_journey, refs} <- journeys, form <- refs.forms, do: form.resource
   end
 
   # -- resources, actions, policies -----------------------------------------
@@ -421,6 +422,16 @@ defmodule AshAgentTools.SemanticManifest do
           row.table == table,
           do: "#{surface_symbols[surface]}/row_actions/#{row.id}"
 
+    # A form a step submits runs its Ash action, on its resource (whose
+    # policies the submit is checked against).
+    form_refs =
+      for form <- refs.forms,
+          ref <- [
+            action_id({form.resource, form.action}),
+            "ash:v0:#{module_name(form.resource)}#resource"
+          ],
+          do: ref
+
     row_action_refs =
       for row <- refs.row_actions,
           ref <- [
@@ -442,7 +453,7 @@ defmodule AshAgentTools.SemanticManifest do
           %{"id" => surface, "ui" => json(ui), "symbol" => surface_symbols[surface]}
         end,
       "references" =>
-        (Map.values(surface_symbols) ++ table_refs ++ row_action_refs)
+        (Map.values(surface_symbols) ++ table_refs ++ row_action_refs ++ form_refs)
         |> Enum.reject(&is_nil/1)
         |> Enum.uniq()
         |> Enum.sort()

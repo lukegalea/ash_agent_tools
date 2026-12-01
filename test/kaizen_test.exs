@@ -203,9 +203,10 @@ defmodule AshAgentTools.KaizenTest do
       # action and :sha attribute
       assert AshAgentTools.Search.did_you_mean("tgas") == ["tags", "task", "read", "scan", "sha"]
       # the decision fixtures added an :error attribute, a distance-2 candidate;
-      # the code-subject host added :scan, :scope and :record
+      # the code-subject host added :scan, :scope and :record; the journeys
+      # fixtures' form (a2ui component) is as close as :record and sorts first
       assert AshAgentTools.Search.did_you_mean("scor") ==
-               ["score", "scan", "scope", "error", "record"]
+               ["score", "scan", "scope", "error", "form"]
 
       assert AshAgentTools.Search.did_you_mean("zzz-nothing-like-anything") == []
       assert AshAgentTools.Search.did_you_mean("") == []

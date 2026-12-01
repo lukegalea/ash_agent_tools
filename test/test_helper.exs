@@ -35,12 +35,14 @@
   AshAgentTools.Test.CodeSubjectsDomain,
   AshAgentTools.Test.CodeUnit,
   AshAgentTools.Test.CodeFact,
-  # the journeys fixtures: an A2UI surface, a resource no journey names, and
-  # the journeys over them
+  # the journeys fixtures: two A2UI surfaces (one with a form), a resource no
+  # journey names, and the journeys over them
   AshAgentTools.Test.Journeys.Domain,
   AshAgentTools.Test.Journeys.Member,
+  AshAgentTools.Test.Journeys.Team,
   AshAgentTools.Test.Journeys.Ledger,
-  AshAgentTools.Test.Journeys.Offboarding
+  AshAgentTools.Test.Journeys.Offboarding,
+  AshAgentTools.Test.Journeys.Teams
 ]
 |> Enum.each(&Code.ensure_loaded!/1)
 

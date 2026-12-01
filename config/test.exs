@@ -48,7 +48,8 @@ config :ash_bpmn, assignment_resolver: AshAgentTools.Test.AssignmentResolver
 
 # The journeys the journeys tooling tests read (`AshJourneys.Lock.declared/0`);
 # each test points `:root` at its own lock directory.
-config :ash_journeys, journeys: [AshAgentTools.Test.Journeys.Offboarding]
+config :ash_journeys,
+  journeys: [AshAgentTools.Test.Journeys.Offboarding, AshAgentTools.Test.Journeys.Teams]
 
 config :logger, level: :warning
 

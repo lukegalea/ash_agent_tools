@@ -8,6 +8,7 @@ defmodule AshAgentTools.Test.Journeys.Surfaces do
 
   @impl true
   def surface(:people), do: %{ui: AshAgentTools.Test.Journeys.Member}
+  def surface(:teams), do: %{ui: AshAgentTools.Test.Journeys.Team}
   def surface(:home), do: %{ui: nil}
   def surface(:settings), do: %{ui: nil}
   def surface(_id), do: nil
