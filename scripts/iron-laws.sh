@@ -141,7 +141,7 @@ run_tree() {
 
   if [ -n "$stale" ]; then
     echo "iron-laws tree: baseline entries that no longer fire -- delete them from $baseline:" >&2
-    echo "$stale" | jq -r '"  " + .' >&2
+    echo "$stale" | jq -r '"  #\(.law)  \(.file)  \(.text)"' >&2
     status=1
   fi
 
