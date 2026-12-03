@@ -51,3 +51,20 @@ Elixir caller gets back.
   read as the start of a comment.
 - `scripts/iron-laws.sh` fails when `scripts/iron-laws.baseline.json` lists a
   law #10 entry. Law #10 is never baselined; fix the code instead.
+- A reviewed compile-time atom carries a law #10 marker on its own line:
+  `# law-10: compile-time — <reason>`. The separator may be `—`, `–`, `-` or
+  `:`, and the reason needs three words or more. A marked interpolated atom
+  or key is reported under the report's new `marked` list (law, tier, file,
+  line, text and `reason`), not under `violations`, and is left out of
+  `counts`. A marker on another line does not count; a marker without a
+  reason, or with a shorter one, leaves the hit in place and its hint asks
+  for the reason. The marker is read from the raw line, so it holds under
+  `--ignore-comments` and `--diff`. `String.to_atom/1`, `List.to_atom/1`,
+  `:erlang.list_to_atom/1` and `:erlang.binary_to_atom/2` cannot be marked.
+- The interpolated-atom detectors of law #10 skip files with a `test/`
+  directory in their path (`test/...`, `apps/a/test/...`,
+  `test/support/...`); in `--diff` mode that is the hunk's `+++` path. A
+  `--code` snippet has no path and is judged in full, and the
+  `String.to_atom` family still fires in tests.
+- Every judge report carries `marked`, a list that is empty unless a line is
+  marked.

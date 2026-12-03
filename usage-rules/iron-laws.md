@@ -45,8 +45,7 @@ always visible in `counts`. Five laws are behavioral (#06, #18, #20, #22,
 `detectable_from: "session"`) — apply them as a review checklist. The judge is
 grep-tier, with one parse-based exception: #08 and #09 parse the source and
 look at the args of an Oban job being built (`Oban.Job.new`, `Some.Worker.new`,
-anything given to `Oban.insert*`). So read a hit's `hint` and judge context (a
-compile-time-constant `String.to_atom` is the documented exception).
+anything given to `Oban.insert*`). So read a hit's `hint` and judge context.
 
 The judge reads text, so a comment or a `@doc` that mentions a pattern
 trips the law about it. `--ignore-comments` (`ignore_comments: true`) blanks
@@ -156,6 +155,32 @@ end
   (`:"foo-bar"`) and interpolation in strings and sigils are not hits.
   Do not baseline a #10 hit: fix the code. A conversion that is safe today
   becomes a denial of service once a caller passes it input.
+
+  Some atoms must be built at compile time: a Spark transformer that names
+  a generated action after a declared question, a macro, a module
+  attribute, a fixed pool. A reviewed one carries a marker on the same
+  line, where review sees it:
+
+  ```elixir
+  name = :"answer_#{question.name}" # law-10: compile-time — named after a declared question
+  ```
+
+  The separator after `compile-time` may be `—`, `–`, `-` or `:`, and the
+  reason needs three words or more. The judge then lists the hit under the
+  report's `marked` (with its `reason`) instead of `violations`, and leaves
+  it out of `counts`. A marker on another line does not count, and a
+  marker with no reason, or a shorter one, leaves the hit in place with a
+  hint asking for it. The marker is read from the raw line, so it holds
+  under `--ignore-comments` and `--diff`. It covers interpolated atoms and
+  keys only: `String.to_atom/1`, `List.to_atom/1`,
+  `:erlang.list_to_atom/1` and `:erlang.binary_to_atom/2` cannot be
+  marked.
+
+  Files with a `test/` directory in their path (`test/...`,
+  `apps/a/test/...`, `test/support/...`) may interpolate atoms: those two
+  detectors skip them. In `--diff` mode the path is the hunk's `+++` path;
+  a `--code` snippet has no path and is judged in full. `String.to_atom` and
+  its relatives still fire in tests.
 - **#11 — Authorize in EVERY `handle_event`.** An event handler is a public
   endpoint; route through Ash actions with policies or check `Ash.can?`. The
   judge reads a file as authorizing when it calls `Ash.can?` or is an
