@@ -173,6 +173,141 @@ defmodule AshAgentTools.LawsTest do
     end
   end
 
+  describe "judge/2 — #10 atoms built by interpolation" do
+    defp law_10(source, opts \\ []) do
+      source
+      |> Laws.judge(Keyword.merge([laws: ["10"], min_tier: :review], opts))
+      |> Map.fetch!(:violations)
+    end
+
+    test "an interpolated quoted atom is a definite #10" do
+      for source <- [
+            ~S|key = :"#{x}"|,
+            ~S|key = :"prefix_#{x}"|,
+            ~S|key = :"#{x}_suffix"|,
+            ~S|key = :'#{x}'|,
+            ~S|key = :'prefix_#{x}'|,
+            ~S|apply(mod, :"handle_#{event}", [])|,
+            ~S|Module.concat([:"Elixir.#{name}"])|
+          ] do
+        assert [violation] = law_10(source), "expected a #10 hit in #{source}"
+        assert %{tier: :definite, category: :security, line: 1} = violation
+        assert violation.hint =~ "String.to_existing_atom/1"
+        assert violation.hint =~ "allow-list"
+        assert violation.hint =~ "string"
+      end
+    end
+
+    test "an interpolated quoted key in a keyword list or map is a likely #10" do
+      for source <- [
+            ~S|opts = ["#{x}": 1]|,
+            ~S|opts = ["prefix_#{x}": 1, other: 2]|,
+            ~S|map = %{"#{x}": 1}|,
+            ~S|call(a, "#{x}": 1)|,
+            ~S|  "#{x}": value,|
+          ] do
+        assert [violation] = law_10(source), "expected a #10 hit in #{source}"
+        assert %{tier: :likely, category: :security} = violation
+        assert violation.hint =~ "String.to_existing_atom/1"
+      end
+    end
+
+    test "quoted atoms without interpolation are clean" do
+      for source <- [
+            ~S|key = :"foo-bar"|,
+            ~S|mod = :"Elixir.Foo"|,
+            ~S|key = :'foo bar'|,
+            ~S|opts = ["foo-bar": 1]|,
+            ~S|key = :"\#{not_interpolated}"|,
+            ~S|x = :"a" <> "#{b}"|
+          ] do
+        assert law_10(source) == [], "expected no #10 hit in #{source}"
+      end
+    end
+
+    test "interpolation in an ordinary string or sigil is clean" do
+      for source <- [
+            ~S|s = "#{x}"|,
+            ~S|s = "prefix_#{x}"|,
+            ~S|s = "#{a}: #{b}"|,
+            ~S|IO.puts("#{k}: #{v}")|,
+            ~S|s = "key:" <> "#{x}"|,
+            ~S|s = "#{a}" <> ": " <> b|,
+            ~S|s = ~s(#{x})|,
+            ~S|s = ~s(prefix: #{x})|,
+            ~S|s = ~S(#{x})|,
+            ~S|s = "say :\"#{x}\""|,
+            ~S|label = "count: #{n}"|,
+            ~S|opts = [key: "#{x}"]|,
+            ~S|m = %{"#{x}" => 1}|,
+            ~S|body = ~s({"dsn":"#{dsn}"})|,
+            ~S|assert out =~ ~s("ref":"#{ref}")|,
+            ~S|msg = "The request #{status}#{if code, do: ": " <> code, else: ""}."|,
+            ~S|where = " at #{name}#{if error, do: ": " <> error}"|
+          ] do
+        assert law_10(source) == [], "expected no #10 hit in #{source}"
+      end
+    end
+
+    test "is judged on the added lines of a diff, at the diff's line number" do
+      diff = ~S"""
+      diff --git a/lib/x.ex b/lib/x.ex
+      --- a/lib/x.ex
+      +++ b/lib/x.ex
+      @@ -1,3 +1,4 @@
+      -old = :"#{removed}"
+       ctx = :"#{context}"
+      +new = :"handle_#{event}"
+      +opts = ["#{key}": 1]
+      +clean = "#{x}"
+      """
+
+      assert [
+               %{line: 7, tier: :definite, file: "lib/x.ex"},
+               %{line: 8, tier: :likely, file: "lib/x.ex"}
+             ] = law_10(diff, diff?: true)
+    end
+
+    test "a comment that mentions the form is blanked by ignore_comments" do
+      source = ~S"""
+      # never write :"#{x}" here
+      def f(x), do: :"#{x}"
+      def g(x), do: :'#{x}' # nor ["#{x}": 1]
+      """
+
+      assert Enum.map(law_10(source), & &1.line) == [1, 2, 3, 3]
+      assert Enum.map(law_10(source, ignore_comments: true), & &1.line) == [2, 3]
+    end
+
+    test "mix ash_agent.laws --diff --ignore-comments judges only added code" do
+      diff = ~S"""
+      diff --git a/lib/x.ex b/lib/x.ex
+      --- a/lib/x.ex
+      +++ b/lib/x.ex
+      @@ -1,1 +1,3 @@
+      +# a note about :"#{x}"
+      +key = :"#{x}" # and ["#{y}": 1]
+      +clean = "#{x}"
+      """
+
+      path = Path.join(System.tmp_dir!(), "law10-#{System.unique_integer([:positive])}.diff")
+      File.write!(path, diff)
+      on_exit(fn -> File.rm(path) end)
+
+      run = fn args ->
+        ExUnit.CaptureIO.capture_io(fn ->
+          Mix.Tasks.AshAgent.Laws.run([path, "--law", "10" | args])
+        end)
+        |> Jason.decode!()
+        |> Map.fetch!("violations")
+        |> Enum.map(&{&1["line"], &1["tier"]})
+      end
+
+      assert run.(["--diff"]) == [{5, "definite"}, {6, "definite"}, {6, "likely"}]
+      assert run.(["--diff", "--ignore-comments"]) == [{6, "definite"}]
+    end
+  end
+
   describe "judge/2 — mount block detectors" do
     @live_view """
     defmodule MyApp.PostLive do

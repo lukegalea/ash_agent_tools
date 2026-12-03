@@ -464,6 +464,17 @@ defmodule AshAgentTools.Context do
 
   # -- option validation ---------------------------------------------------------
 
+  # The marker key for each list the ladder caps. A fixed table rather than
+  # an atom built from the key: atoms are never collected.
+  @truncated_keys %{
+    actions: :actions_truncated?,
+    code_interfaces: :code_interfaces_truncated?,
+    relationships: :relationships_truncated?,
+    paths: :paths_truncated?,
+    symbols: :symbols_truncated?,
+    relations: :relations_truncated?
+  }
+
   # Serena-style truncation ladder: any list that can blow up is capped at
   # :max_list, and a `:truncated?` marker (with shown/total counts) appears
   # only when a cap actually bit. Structure first, counts on demand.
@@ -475,7 +486,7 @@ defmodule AshAgentTools.Context do
 
           acc =
             if overflow != [] do
-              Map.put(acc, :"#{key}_truncated?", %{
+              Map.put(acc, Map.fetch!(@truncated_keys, key), %{
                 shown: length(capped),
                 total: value |> length()
               })

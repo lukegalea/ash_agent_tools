@@ -146,9 +146,16 @@ end
 ### Security
 
 - **#10 — No `String.to_atom` on user input.** The atom table never GCs:
-  DoS. `String.to_existing_atom/1` or a fixed allow-list. The same holds
-  for `List.to_atom/1`, `:erlang.list_to_atom/1` and
-  `:erlang.binary_to_atom/2`; the judge flags all four.
+  DoS. Keep the value a string, or use `String.to_existing_atom/1` or a
+  fixed allow-list. The same holds for `List.to_atom/1`,
+  `:erlang.list_to_atom/1` and `:erlang.binary_to_atom/2`, and for an atom
+  built by interpolation: a quoted atom (`:"prefix_#{x}"`, `:'#{x}'`) is
+  `definite`, and a quoted keyword or map key (`["#{x}": 1]`,
+  `%{"#{x}": v}`) is `likely`, because a JSON or YAML template in a
+  heredoc has the same shape. Quoted atoms with no interpolation
+  (`:"foo-bar"`) and interpolation in strings and sigils are not hits.
+  Do not baseline a #10 hit: fix the code. A conversion that is safe today
+  becomes a denial of service once a caller passes it input.
 - **#11 — Authorize in EVERY `handle_event`.** An event handler is a public
   endpoint; route through Ash actions with policies or check `Ash.can?`. The
   judge reads a file as authorizing when it calls `Ash.can?` or is an

@@ -111,7 +111,8 @@ jobs:
   # source) over lib/, at its default `likely` tier, with comments and docs
   # blanked (see scripts/iron-laws.sh). Hits that existed when the gate was
   # added are listed in scripts/iron-laws.baseline.json; a new hit fails, and
-  # so does a baseline entry that no longer fires.
+  # so does a baseline entry that no longer fires. Law #10 (atoms from
+  # strings) is never baselined: a #10 entry in the baseline fails the job.
   iron-laws:
     name: Iron laws judge
     runs-on: ubuntu-latest
