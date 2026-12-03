@@ -299,7 +299,7 @@ defmodule AshAgentTools.Mcp.ToolsTest do
       assert {:ok, hits} =
                Tools.call("ash_search", %{"term" => "e", "kinds" => ["probe_widgets"]})
 
-      assert Enum.all?(hits, &(&1.kind == :probe_widgets))
+      assert Enum.all?(hits, &(&1.kind == "probe_widgets"))
     end
   end
 

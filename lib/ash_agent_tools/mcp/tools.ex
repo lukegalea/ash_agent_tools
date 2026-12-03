@@ -784,7 +784,7 @@ defmodule AshAgentTools.Mcp.Tools do
        %{error: "\"kinds\" must be an array of strings, got: #{inspect(other)}", did_you_mean: []}}
 
   defp valid_kind_strings,
-    do: Map.new(AshAgentTools.Search.valid_kinds(), &{Atom.to_string(&1), &1})
+    do: Map.new(AshAgentTools.Search.valid_kinds(), &{to_string(&1), &1})
 
   defp unknown_kind_error(kind, valid) do
     %{

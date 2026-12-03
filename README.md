@@ -260,8 +260,9 @@ out of discovery.
   core DSL (an `a2ui do … end` block, a rules DSL's `fact_schema`) are
   projected into the symbol index generically: each becomes a namespaced
   kind `<extension>_<section>` (e.g. `MyApp.Rules.Dsl` + `fact_schema` →
-  `rules_fact_schema`), with entity names from `:name`/`:id`/`:tag` and a
-  positional fallback for entities that expose none — so search, context,
+  `"rules_fact_schema"`, a string), with entity names from
+  `:name`/`:id`/`:tag` (never atomized) and a positional fallback for
+  entities that expose none — so search, context,
   name paths, and semantic edits reach custom DSL entities with no
   per-DSL code.
 - **Position context** — `context/3` takes a file path and 1-based line and

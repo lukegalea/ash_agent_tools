@@ -142,12 +142,7 @@ defmodule Mix.Tasks.AshAgent.Search do
     valid = AshAgentTools.Search.valid_kinds()
 
     Enum.map(kinds, fn kind ->
-      normalized =
-        if is_binary(kind) do
-          Enum.find(valid, &(Atom.to_string(&1) == kind))
-        else
-          kind
-        end
+      normalized = Enum.find(valid, &(to_string(&1) == to_string(kind)))
 
       normalized ||
         Mix.raise(

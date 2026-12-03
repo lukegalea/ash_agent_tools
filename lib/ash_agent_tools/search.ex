@@ -33,8 +33,11 @@ defmodule AshAgentTools.Search do
   probe (`AshAgentTools.Symbols.extension_symbols/1`) currently projects
   across loaded resources — a custom Spark DSL's sections become
   searchable (and filterable) the moment a resource declares them.
+
+  The core kinds are atoms; an extension kind is its dsl_path string
+  (`"rules_fact_schema"`), so no DSL section name becomes an atom.
   """
-  @spec valid_kinds() :: [atom()]
+  @spec valid_kinds() :: [atom() | String.t()]
   def valid_kinds, do: Enum.uniq(@valid_kinds ++ dynamic_kinds())
 
   @doc """
@@ -46,8 +49,9 @@ defmodule AshAgentTools.Search do
 
     * `resource` — the declaring resource module
     * `kind` — `:attribute`, `:action`, `:calculation`, `:relationship`,
-      or a namespaced custom extension kind (see `valid_kinds/0`)
-    * `name` — the symbol name
+      or a namespaced custom extension kind, a string (see `valid_kinds/0`)
+    * `name` — the symbol name: an atom for the core kinds, and for an
+      extension entity the atom or string its DSL holds
     * `type` — the normalized type (`Types.normalize/1` for fields,
       the action/relationship type for actions and relationships)
     * `source` — the Spark annotation location (`file`, `line`, `column`),
@@ -104,7 +108,9 @@ defmodule AshAgentTools.Search do
       for result <- collect(needle), kind_allowed?(result, kinds) do
         result
       end
-      |> Enum.sort_by(&{Registry.module_name(&1.resource), Atom.to_string(&1.kind), &1.name})
+      |> Enum.sort_by(
+        &{Registry.module_name(&1.resource), to_string(&1.kind), to_string(&1.name)}
+      )
 
     results =
       if length(results) > max_results do
@@ -195,7 +201,7 @@ defmodule AshAgentTools.Search do
           for resource <- Registry.list_resources(),
               entry <- symbols(resource),
               uniq: true do
-            Atom.to_string(entry.name)
+            to_string(entry.name)
           end
 
         Suggest.closest(trimmed, candidates, 5)
@@ -231,15 +237,19 @@ defmodule AshAgentTools.Search do
     end
   end
 
-  # A kind named by string resolves to an atom that already exists (a core kind, or an
-  # extension section a loaded resource projects); an unknown name is nil, never a new atom.
-  defp normalize_kind(kind) when is_atom(kind), do: if(kind in valid_kinds(), do: kind)
-
-  defp normalize_kind(kind) when is_binary(kind) do
-    Map.get(@kind_lookup, kind) || Enum.find(dynamic_kinds(), &(Atom.to_string(&1) == kind))
+  # A kind resolves to a core kind atom, or to the dsl_path string of an extension
+  # section a loaded resource projects (named by atom or string); an unknown name is
+  # nil, never a new atom.
+  defp normalize_kind(kind) when is_atom(kind) do
+    if kind in @valid_kinds, do: kind, else: dynamic_kind(Atom.to_string(kind))
   end
 
+  defp normalize_kind(kind) when is_binary(kind),
+    do: Map.get(@kind_lookup, kind) || dynamic_kind(kind)
+
   defp normalize_kind(_kind), do: nil
+
+  defp dynamic_kind(kind), do: if(kind in dynamic_kinds(), do: kind)
 
   defp kind_allowed?(_result, nil), do: true
   defp kind_allowed?(result, kinds), do: MapSet.member?(kinds, result.kind)
@@ -251,7 +261,7 @@ defmodule AshAgentTools.Search do
   defp collect(needle) do
     for resource <- Registry.list_resources(),
         entry <- symbols(resource),
-        String.contains?(String.downcase(Atom.to_string(entry.name)), needle) do
+        String.contains?(String.downcase(to_string(entry.name)), needle) do
       entry
     end
   end
