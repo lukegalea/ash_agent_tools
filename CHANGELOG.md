@@ -56,11 +56,19 @@ Elixir caller gets back.
   `:`, and the reason needs three words or more. A marked interpolated atom
   or key is reported under the report's new `marked` list (law, tier, file,
   line, text and `reason`), not under `violations`, and is left out of
-  `counts`. A marker on another line does not count; a marker without a
-  reason, or with a shorter one, leaves the hit in place and its hint asks
-  for the reason. The marker is read from the raw line, so it holds under
-  `--ignore-comments` and `--diff`. `String.to_atom/1`, `List.to_atom/1`,
-  `:erlang.list_to_atom/1` and `:erlang.binary_to_atom/2` cannot be marked.
+  `counts`. A marker without a reason, or with a shorter one, leaves the hit
+  in place and its hint asks for the reason. The marker is read from the raw
+  lines, so it holds under `--ignore-comments` and `--diff`.
+  `String.to_atom/1`, `List.to_atom/1`, `:erlang.list_to_atom/1` and
+  `:erlang.binary_to_atom/2` cannot be marked.
+- The law #10 marker also counts on a comment-only line directly above the
+  hit, which is where `mix format` moves a trailing comment; a same-line
+  marker could not pass `mix format --check-formatted`. No blank line, code
+  line or other comment may sit between the marker and the hit, and a
+  marker line covers only the line below it. In `--diff` mode the line
+  above is the nearest context or added line in the same hunk (removed
+  lines are skipped); a hit on a hunk's first line, as with `git diff
+  -U0`, has no line above, so only a same-line marker counts there.
 - The interpolated-atom detectors of law #10 skip files with a `test/`
   directory in their path (`test/...`, `apps/a/test/...`,
   `test/support/...`); in `--diff` mode that is the hunk's `+++` path. A

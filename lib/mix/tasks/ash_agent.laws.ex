@@ -62,8 +62,14 @@ defmodule Mix.Tasks.AshAgent.Laws do
 
   Multiple files produce one report per source under `sources` with aggregate
   `counts` and a top-level `clean?`. Each report's `marked` lists the law #10
-  hits its lines excused with `# law-10: compile-time — <reason>` (see
-  `AshAgentTools.Laws.judge/2`).
+  hits excused with a compile-time marker. Write it on its own line directly
+  above the code, because `mix format` moves a trailing comment there anyway
+  (a marker on the hit's own line also counts):
+
+      # law-10: compile-time — named after a declared question
+      name = :"answer_\#{question.name}"
+
+  See `AshAgentTools.Laws.judge/2` for the full rule.
   """
 
   use Mix.Task
