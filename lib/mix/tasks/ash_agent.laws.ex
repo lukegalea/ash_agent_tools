@@ -53,7 +53,7 @@ defmodule Mix.Tasks.AshAgent.Laws do
       {"source":"inline","laws_checked":26,"violations":[
         {"law":"10","name":"no-string-to-atom-on-user-input","category":"security",
          "tier":"definite","line":1,"text":"x = String.to_atom(user_input)","hint":"..."}],
-       "counts":{"definite":1,"likely":0,"review":0},"clean?":false,
+       "counts":{"definite":1,"likely":0,"review":0},"marked":[],"clean?":false,
        "laws_without_detectors":[...]}
 
       $ mix ash_agent.laws lib/my_app/live/post_live.ex --min-tier review --pretty
@@ -61,7 +61,9 @@ defmodule Mix.Tasks.AshAgent.Laws do
       $ git diff main | mix ash_agent.laws - --diff   # judge only added lines
 
   Multiple files produce one report per source under `sources` with aggregate
-  `counts` and a top-level `clean?`.
+  `counts` and a top-level `clean?`. Each report's `marked` lists the law #10
+  hits its lines excused with `# law-10: compile-time — <reason>` (see
+  `AshAgentTools.Laws.judge/2`).
   """
 
   use Mix.Task

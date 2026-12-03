@@ -110,7 +110,7 @@ run_diff() {
   new="$(jq -c '{law, file, text}' "$tmp/diff-hits" | sort -u | comm -23 - <(baseline_keys))"
 
   if [ -z "$new" ]; then
-    echo "iron-laws diff: clean since ${base:0:12} ($(jq -r '.counts.review' "$tmp/diff.json") review-tier notes, $(wc -l < "$tmp/diff-hits") baselined hits)"
+    echo "iron-laws diff: clean since ${base:0:12} ($(jq -r '.counts.review' "$tmp/diff.json") review-tier notes, $(wc -l < "$tmp/diff-hits") baselined hits, $(jq '[(.sources // [.])[] | .marked // [] | length] | add // 0' "$tmp/diff.json") marked)"
     return 0
   fi
 
@@ -158,7 +158,7 @@ run_tree() {
   fi
 
   if [ "$status" -eq 0 ]; then
-    echo "iron-laws tree: $(wc -l < "$tmp/found") hits, all in the reviewed baseline"
+    echo "iron-laws tree: $(wc -l < "$tmp/found") hits, all in the reviewed baseline; $(jq '[(.sources // [.])[] | .marked // [] | length] | add // 0' "$tmp/tree.json") marked law-10 compile-time atoms"
   fi
 
   return "$status"
