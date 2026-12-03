@@ -456,6 +456,34 @@ defmodule AshAgentTools.Laws do
           hint:
             "binary_to_atom/2 on dynamic input exhausts the atom table — use " <>
               "binary_to_existing_atom/2 or a fixed allow-list"
+        },
+        # A quoted atom with interpolation builds an atom at runtime, just as
+        # String.to_atom/1 does. The colon may not follow a word character
+        # (`key:"..."` in a string), a quote (`"key":"..."`, JSON in a string)
+        # or another colon; an escaped `\#{` is skipped.
+        %{
+          kind: :line,
+          tier: :definite,
+          pattern: ~r/(?<![\w:\\"'])(?::"(?:[^"\\]|\\.)*|:'(?:[^'\\]|\\.)*)#\{/,
+          hint:
+            "an interpolated quoted atom builds an atom from a runtime value and exhausts " <>
+              "the atom table — keep the value a string, or use " <>
+              "String.to_existing_atom/1 or a fixed allow-list"
+        },
+        # The same atom written as a keyword or map key. Likely, not definite:
+        # a regex cannot tell an opening quote from a closing one, and a
+        # heredoc that templates JSON or YAML has the same shape. Every
+        # interpolation in the key must close before the quote, so a string
+        # inside one (`#{if e, do: ": " <> e}`) is not read as the key.
+        %{
+          kind: :line,
+          tier: :likely,
+          pattern:
+            ~r/(?:^\+?|[\s\[({,])"(?:[^"\\{]|\\.|#\{[^{}"]*\})*#\{[^{}"]*\}(?:[^"\\{]|\\.|#\{[^{}"]*\})*":(?=\s|$)/,
+          hint:
+            "an interpolated quoted key builds an atom from a runtime value and exhausts " <>
+              "the atom table — keep the key a string (\"k\" => v), or use " <>
+              "String.to_existing_atom/1 or a fixed allow-list"
         }
       ]
     },

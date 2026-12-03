@@ -12,15 +12,16 @@ defmodule AshAgentTools.Laws.Comments do
 
   What is blanked:
 
-    * `#` to the end of the line, outside a double-quoted string
+    * `#` to the end of the line, outside a double-quoted string or a
+      single-quoted one (a charlist, or a `:'...'` atom)
     * `@doc`, `@moduledoc`, `@typedoc` and `@shortdoc` values: a one-line
       string, or a `\"\"\"` / `'''` heredoc (with or without `~S`/`~s`), the
       whole block
     * HEEx comments `<%!-- --%>` and HTML comments `<!-- -->`, across lines
 
   Grep-tier, like the judge: strings are tracked per line, so a `#` inside
-  a multi-line string or a `?"` character literal can fool it, and the
-  tiers say so. In `diff?` mode only the one-line forms are applied, to
+  a multi-line string, a `?"` or `?'` character literal, or an apostrophe
+  in a sigil can fool it, and the tiers say so. In `diff?` mode only the one-line forms are applied, to
   each added (`+`) line, because a diff does not carry enough context to
   pair a heredoc's or a comment's opening with its close.
 
@@ -102,24 +103,28 @@ defmodule AshAgentTools.Laws.Comments do
   end
 
   # The one-line forms: a one-line doc string, complete HEEx/HTML comments,
-  # then `#` to the end of the line outside a string.
+  # then `#` to the end of the line outside a string. A string is
+  # double-quoted, or single-quoted (a charlist or a `:'...'` atom); the
+  # state is the quote that closes the one we are in, or `nil` in code.
   defp inline(line) do
     line
     |> then(&Regex.replace(@doc_one_line, &1, "\\1\"\""))
     |> then(&Regex.replace(@inline_comments, &1, ""))
-    |> strip_hash(false, [])
+    |> strip_hash(nil, [])
   end
 
-  defp strip_hash(<<>>, _in_string?, acc), do: acc |> Enum.reverse() |> IO.iodata_to_binary()
+  defp strip_hash(<<>>, _quote, acc), do: acc |> Enum.reverse() |> IO.iodata_to_binary()
 
-  defp strip_hash(<<"\\", c::utf8, rest::binary>>, true, acc),
-    do: strip_hash(rest, true, [<<"\\", c::utf8>> | acc])
+  defp strip_hash(<<"\\", c::utf8, rest::binary>>, quote, acc) when quote != nil,
+    do: strip_hash(rest, quote, [<<"\\", c::utf8>> | acc])
 
-  defp strip_hash(<<?", rest::binary>>, in_string?, acc),
-    do: strip_hash(rest, not in_string?, [?" | acc])
+  defp strip_hash(<<q, rest::binary>>, nil, acc) when q in [?", ?'],
+    do: strip_hash(rest, q, [q | acc])
 
-  defp strip_hash(<<?#, _::binary>>, false, acc), do: strip_hash(<<>>, false, acc)
+  defp strip_hash(<<q, rest::binary>>, q, acc), do: strip_hash(rest, nil, [q | acc])
 
-  defp strip_hash(<<c::utf8, rest::binary>>, in_string?, acc),
-    do: strip_hash(rest, in_string?, [<<c::utf8>> | acc])
+  defp strip_hash(<<?#, _::binary>>, nil, acc), do: strip_hash(<<>>, nil, acc)
+
+  defp strip_hash(<<c::utf8, rest::binary>>, quote, acc),
+    do: strip_hash(rest, quote, [<<c::utf8>> | acc])
 end

@@ -694,7 +694,12 @@ means.
 
 Read hits honestly: a hit means the *pattern* matched, and the tier is the
 pattern's certainty — judge context (the compile-time-constant
-`String.to_atom` is the documented exception to #10).
+`String.to_atom` is the documented exception to #10). #10 also covers atoms
+built by interpolation: `:"prefix_#{x}"` and `:'#{x}'` (`definite`), and
+quoted keyword or map keys such as `["#{x}": 1]` (`likely`). A #10 hit is
+never baselined: rewrite the code to keep the value a string, or use
+`String.to_existing_atom/1` or a fixed allow-list. This repository's
+`scripts/iron-laws.sh` fails when its baseline lists one.
 
 ## Code as judgment subjects
 

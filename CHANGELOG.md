@@ -33,3 +33,21 @@ Elixir caller gets back.
   `:relationship`) are unchanged.
 - `AshAgentTools.Search.valid_kinds/0` returns the core kind atoms followed by
   the extension kind strings. The `:kinds` filter still takes either form.
+
+### Iron Laws judge
+
+- Law #10 catches atoms built by interpolation. An interpolated quoted atom
+  (`:"#{x}"`, `:"prefix_#{x}"`, `:'#{x}'`) is a `definite` hit, like
+  `String.to_atom/1`. An interpolated quoted keyword or map key
+  (`["#{x}": 1]`, `%{"#{x}": v}`) is a `likely` hit: a regex cannot tell
+  an opening quote from a closing one, and a JSON or YAML template in a
+  heredoc has the same shape. Quoted atoms with no interpolation,
+  interpolation in ordinary strings and sigils, JSON written in a string
+  (`~s("ref":"#{ref}")`), and a string inside an interpolation
+  (`"#{if e, do: ": " <> e}"`) are not hits. A project that bumps this
+  version may see new #10 hits.
+- `ignore_comments: true` (`--ignore-comments`) now treats a single-quoted
+  charlist or `:'...'` atom as a string, so a `#` inside one is no longer
+  read as the start of a comment.
+- `scripts/iron-laws.sh` fails when `scripts/iron-laws.baseline.json` lists a
+  law #10 entry. Law #10 is never baselined; fix the code instead.
