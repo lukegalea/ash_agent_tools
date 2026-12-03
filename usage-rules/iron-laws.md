@@ -158,23 +158,30 @@ end
 
   Some atoms must be built at compile time: a Spark transformer that names
   a generated action after a declared question, a macro, a module
-  attribute, a fixed pool. A reviewed one carries a marker on the same
-  line, where review sees it:
+  attribute, a fixed pool. A reviewed one carries a marker on its own line
+  directly above the code, where review sees it:
 
   ```elixir
-  name = :"answer_#{question.name}" # law-10: compile-time — named after a declared question
+  # law-10: compile-time — named after a declared question
+  name = :"answer_#{question.name}"
   ```
 
-  The separator after `compile-time` may be `—`, `–`, `-` or `:`, and the
+  `mix format` moves a trailing comment onto its own line above the code,
+  so write it there. A marker on the hit's own line also counts. The
+  separator after `compile-time` may be `—`, `–`, `-` or `:`, and the
   reason needs three words or more. The judge then lists the hit under the
   report's `marked` (with its `reason`) instead of `violations`, and leaves
-  it out of `counts`. A marker on another line does not count, and a
-  marker with no reason, or a shorter one, leaves the hit in place with a
-  hint asking for it. The marker is read from the raw line, so it holds
-  under `--ignore-comments` and `--diff`. It covers interpolated atoms and
-  keys only: `String.to_atom/1`, `List.to_atom/1`,
-  `:erlang.list_to_atom/1` and `:erlang.binary_to_atom/2` cannot be
-  marked.
+  it out of `counts`. A marker line covers only the line right below it:
+  a marker two lines up, or with a blank line, a code line or another
+  comment between it and the hit, does not count. A marker with no reason,
+  or a shorter one, leaves the hit in place with a hint asking for it. The
+  marker is read from the raw lines, so it holds under `--ignore-comments`
+  and `--diff`. In a diff the line above is the nearest context or added
+  line in the same hunk; a hit on a hunk's first line (as `git diff -U0`
+  produces) has none, so only a same-line marker counts there. The marker
+  covers interpolated atoms and keys only: `String.to_atom/1`,
+  `List.to_atom/1`, `:erlang.list_to_atom/1` and
+  `:erlang.binary_to_atom/2` cannot be marked.
 
   Files with a `test/` directory in their path (`test/...`,
   `apps/a/test/...`, `test/support/...`) may interpolate atoms: those two

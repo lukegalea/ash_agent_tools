@@ -394,19 +394,151 @@ defmodule AshAgentTools.LawsTest do
       assert [%{line: 1}] = report.marked
     end
 
-    test "a marker on another line does not count" do
+    test "a marker on the comment-only line directly above suppresses the hit" do
       source = ~S"""
       # law-10: compile-time — named after a declared question
       def name(q), do: :"check_#{q}"
-      def other(q), do: :"other_#{q}"
-      # law-10: compile-time — named after a declared question
+
+        # law-10: compile-time – fields come from the DSL
+        opts = ["#{field}": 1]
       """
 
       for opts <- [[], [ignore_comments: true]] do
         report = judge_10(source, opts)
-        assert Enum.map(report.violations, & &1.line) == [2, 3]
+        assert report.violations == [], "expected a clean report with #{inspect(opts)}"
+        assert report.counts == %{definite: 0, likely: 0, review: 0}
+
+        assert [
+                 %{line: 2, tier: :definite, reason: "named after a declared question"},
+                 %{line: 5, tier: :likely, reason: "fields come from the DSL"}
+               ] = report.marked
+      end
+    end
+
+    test "a marker above covers only the next line, and nothing may sit between them" do
+      source = ~S"""
+      # law-10: compile-time — named after a declared question
+      def name(q), do: :"check_#{q}"
+      def other(q), do: :"other_#{q}"
+      # law-10: compile-time — two lines above the hit
+      # an unrelated comment
+      a = :"a_#{x}"
+      # law-10: compile-time — a blank line follows it
+
+      b = :"b_#{x}"
+      # law-10: compile-time — a code line follows it
+      x = 1
+      c = :"c_#{x}"
+      d = :"d_#{x}"
+      # law-10: compile-time — the marker is below the hit
+      """
+
+      for opts <- [[], [ignore_comments: true]] do
+        report = judge_10(source, opts)
+        assert Enum.map(report.violations, & &1.line) == [3, 6, 9, 12, 13]
+        assert Enum.all?(report.violations, &(not (&1.hint =~ "reason")))
+        assert [%{line: 2}] = report.marked
+      end
+    end
+
+    test "a trailing marker on a code line covers that line, not the next" do
+      source = ~S"""
+      def name(q), do: :"check_#{q}" # law-10: compile-time — named after a declared question
+      def other(q), do: :"other_#{q}"
+      """
+
+      for opts <- [[], [ignore_comments: true]] do
+        report = judge_10(source, opts)
+        assert [%{line: 2}] = report.violations
+        assert [%{line: 1, reason: "named after a declared question"}] = report.marked
+      end
+    end
+
+    test "a marker above without a reason of three words is a hit that asks for one" do
+      source = ~S"""
+      # law-10: compile-time — pool
+      k = :"#{x}"
+        # law-10: compile-time
+        opts = ["#{x}": 1]
+      """
+
+      for opts <- [[], [ignore_comments: true]] do
+        report = judge_10(source, opts)
+        assert [%{line: 2, hint: hint2}, %{line: 4, hint: hint4}] = report.violations
+        assert hint2 =~ "reason" and hint4 =~ "reason"
+        assert hint2 =~ "# law-10: compile-time —"
         assert report.marked == []
       end
+    end
+
+    test "a same-line marker still holds once mix format has moved it above the code" do
+      source = ~S"""
+      defmodule X do
+        def name(q), do: :"check_#{q}" # law-10: compile-time — named after a declared question
+        @opts ["#{field}": 1] # law-10: compile-time – fields come from the DSL
+        def other(q), do: :"other_#{q}"
+      end
+      """
+
+      formatted = source |> Code.format_string!() |> IO.iodata_to_binary()
+
+      # The formatter extracts every trailing comment to the line above.
+      assert formatted =~
+               ~r/^\s*# law-10: compile-time — named after a declared question\n\s*def name/m
+
+      refute formatted =~ ~r/do: :"check_#\{q\}"[ \t]*#/
+
+      for opts <- [[], [ignore_comments: true], [file: "lib/x.ex"]] do
+        report = judge_10(formatted, opts)
+        assert [%{text: ~S|def other(q), do: :"other_#{q}"|}] = report.violations
+
+        assert [
+                 %{reason: "named after a declared question"},
+                 %{reason: "fields come from the DSL"}
+               ] = report.marked
+      end
+    end
+
+    test "in diff mode a marker above may be a context line or an added line" do
+      diff = ~S"""
+      diff --git a/lib/x.ex b/lib/x.ex
+      --- a/lib/x.ex
+      +++ b/lib/x.ex
+      @@ -1,6 +1,12 @@
+       # law-10: compile-time — the marker is context
+      +key = :"#{x}"
+      +# law-10: compile-time — the marker is added
+      +other = :"#{y}"
+       # law-10: compile-time — the old line is replaced
+      -old = :"#{v}"
+      +new = :"#{v}"
+       # law-10: compile-time — pool
+      +short = :"#{s}"
+      +# law-10: compile-time — a blank line follows it
+      +
+      +gap = :"#{g}"
+      +# law-10: compile-time — the end of a hunk
+      @@ -20,1 +26,1 @@
+      +first = :"#{f}"
+      """
+
+      for opts <- [[diff?: true], [diff?: true, ignore_comments: true]] do
+        report = judge_10(diff, opts)
+
+        assert [%{line: 13, hint: hint}, %{line: 16}, %{line: 19}] = report.violations
+        assert hint =~ "reason"
+
+        assert [
+                 %{line: 6, file: "lib/x.ex", reason: "the marker is context"},
+                 %{line: 8, reason: "the marker is added"},
+                 %{line: 11, reason: "the old line is replaced"}
+               ] = report.marked
+      end
+
+      path = temp_file("above.diff", diff)
+      out = run_laws_task([path, "--law", "10", "--diff", "--ignore-comments"])
+      assert Enum.map(out["violations"], & &1["line"]) == [13, 16, 19]
+      assert Enum.map(out["marked"], & &1["line"]) == [6, 8, 11]
     end
 
     test "the marker is read from the raw line under ignore_comments" do
