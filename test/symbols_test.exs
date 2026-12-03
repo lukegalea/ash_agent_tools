@@ -21,22 +21,22 @@ defmodule AshAgentTools.SymbolsTest do
         )
 
       assert Enum.map(custom, &{&1.kind, &1.dsl_path, &1.name}) |> Enum.sort() == [
-               {:probe_badges, "probe_badges", :badges_1},
-               {:probe_badges, "probe_badges", :badges_2},
-               {:probe_badges, "probe_badges", :critical},
-               {:probe_widgets, "probe_widgets", :stethoscope},
-               {:probe_widgets, "probe_widgets", :syringe},
-               {:probe_widgets_gears, "probe_widgets_gears", :main}
+               {"probe_badges", "probe_badges", :critical},
+               {"probe_badges", "probe_badges", "badges_1"},
+               {"probe_badges", "probe_badges", "badges_2"},
+               {"probe_widgets", "probe_widgets", :stethoscope},
+               {"probe_widgets", "probe_widgets", :syringe},
+               {"probe_widgets_gears", "probe_widgets_gears", :main}
              ]
     end
 
     test "positions follow declaration order within a kind" do
       symbols = Symbols.extension_symbols(Probed)
 
-      assert Enum.map(Enum.filter(symbols, &(&1.kind == :probe_widgets)), & &1.position) ==
+      assert Enum.map(Enum.filter(symbols, &(&1.kind == "probe_widgets")), & &1.position) ==
                [0, 1]
 
-      assert Enum.map(Enum.filter(symbols, &(&1.kind == :probe_badges)), & &1.position) ==
+      assert Enum.map(Enum.filter(symbols, &(&1.kind == "probe_badges")), & &1.position) ==
                [0, 1, 2]
     end
 
@@ -47,8 +47,8 @@ defmodule AshAgentTools.SymbolsTest do
       assert MapSet.member?(names, :main)
       assert MapSet.member?(names, :critical)
       # the two seal entities expose no identifier-shaped field at all
-      assert MapSet.member?(names, :badges_1)
-      assert MapSet.member?(names, :badges_2)
+      assert MapSet.member?(names, "badges_1")
+      assert MapSet.member?(names, "badges_2")
     end
 
     test "foreign entities are not fabricating a type; core sections are not re-projected" do
@@ -69,6 +69,18 @@ defmodule AshAgentTools.SymbolsTest do
       assert is_integer(symbol.source.line)
     end
 
+    test "a DSL's string names stay strings" do
+      symbols = Symbols.extension_symbols(AshAgentTools.Test.RuleSets.KYC)
+
+      facts = for %{kind: "dsl_fact_schema", name: name} <- symbols, do: name
+      assert facts == ["status", "jurisdiction", "has_valid_kyc", "balance", "owner"]
+
+      assert Enum.any?(
+               symbols,
+               &(&1.name == "active regulated customer requires valid KYC")
+             )
+    end
+
     test "extension-free resources project nothing generic" do
       assert Symbols.extension_symbols(AshAgentTools.Test.Post) == []
     end
@@ -77,7 +89,7 @@ defmodule AshAgentTools.SymbolsTest do
       symbols = Symbols.resource_symbols(Probed)
 
       assert Enum.any?(symbols, &(&1.kind == :attribute and &1.name == :id))
-      assert Enum.any?(symbols, &(&1.kind == :probe_widgets and &1.name == :stethoscope))
+      assert Enum.any?(symbols, &(&1.kind == "probe_widgets" and &1.name == :stethoscope))
     end
   end
 
@@ -85,7 +97,7 @@ defmodule AshAgentTools.SymbolsTest do
     test "custom extension symbols are searchable without a kind filter" do
       results = AshAgentTools.semantic_search("stethoscope")
 
-      assert [%{kind: :probe_widgets, name: :stethoscope} = hit] = results
+      assert [%{kind: "probe_widgets", name: :stethoscope} = hit] = results
       assert hit.resource == Probed
       assert hit.source[:line] > 0
     end
@@ -114,14 +126,14 @@ defmodule AshAgentTools.SymbolsTest do
       {:ok, report} = AshAgentTools.resolve("Probed/probe_widgets/stethoscope")
 
       assert report.name_path == "AshAgentTools.Test.Probed/probe_widgets/stethoscope"
-      assert report.symbol.kind == :probe_widgets
+      assert report.symbol.kind == "probe_widgets"
       assert report.symbol.provenance == :source
     end
 
     test "resolves into a nested section through its namespaced dsl_path" do
       {:ok, report} = AshAgentTools.resolve("Probed/probe_widgets_gears/main")
 
-      assert report.symbol.kind == :probe_widgets_gears
+      assert report.symbol.kind == "probe_widgets_gears"
       assert report.symbol.name == :main
     end
 
@@ -129,8 +141,8 @@ defmodule AshAgentTools.SymbolsTest do
       {:ok, report} = AshAgentTools.resolve("Probed/probe_badges/badges_1[1]")
 
       assert report.name_path == "AshAgentTools.Test.Probed/probe_badges/badges_1[1]"
-      assert report.symbol.kind == :probe_badges
-      assert report.symbol.name == :badges_1
+      assert report.symbol.kind == "probe_badges"
+      assert report.symbol.name == "badges_1"
       assert report.symbol.position == 1
     end
 

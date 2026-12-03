@@ -88,17 +88,20 @@ defmodule AshAgentTools.Symbols do
   is the underscored last component of the extension module with a
   trailing `_extension`/`_dsl` stripped (falling back to the previous
   component when that empties the name). `MyApp.Rules.Dsl` declaring
-  `fact_schema do … end` projects kind `:"rules_fact_schema"` (dsl_path
-  `"rules_fact_schema"`); a section nested inside another extends the path
+  `fact_schema do … end` projects kind `"rules_fact_schema"` (the kind is
+  the dsl_path itself, a string); a section nested inside another extends the path
   (`widgets` containing `gears` → `"probe_widgets_gears"`). The first
   extension to reach a section path owns its symbols: Spark merges
   same-named sections across extensions, so reading a path twice would
   double-project the same entities.
 
   Entity names come from the entity's own fields — the first of `:name`,
-  `:id`, `:tag` holding an atom, binary, or integer, atomized. An entity
+  `:id`, `:tag` holding an atom, binary, or integer. An atom name stays the
+  atom the DSL holds; a string stays a string, and an integer becomes its
+  string. Nothing is atomized, so a DSL whose names are strings (a rules
+  DSL's fact names) adds nothing to the atom table. An entity
   exposing none of those (or an unexpected shape entirely) is projected
-  with the positional fallback `<section>_<index>`, so foreign DSLs
+  with the positional fallback `"<section>_<index>"`, so foreign DSLs
   degrade into addressable symbols instead of raising. `type` is `nil`
   (nothing normalized to report), everything else matches the shared
   symbol shape: Spark annotation `source` when the entity carries one,
@@ -159,7 +162,7 @@ defmodule AshAgentTools.Symbols do
           |> Enum.with_index()
           |> Enum.map(fn {entity, index} ->
             symbol(
-              String.to_atom(dsl_path),
+              dsl_path,
               dsl_path,
               entity_name(entity, section.name, index),
               nil,
@@ -224,10 +227,9 @@ defmodule AshAgentTools.Symbols do
     end
   end
 
-  # The first of :name, :id, :tag holding an atom, binary, or integer —
-  # atomized for the index (every name in it is an atom, and search
-  # stringifies with Atom.to_string/1). Everything else falls back to the
-  # positional `<section>_<index>`; no shape raises.
+  # The first of :name, :id, :tag holding an atom, binary, or integer: an
+  # atom as the DSL holds it, anything else as a string. Everything else falls
+  # back to the positional "<section>_<index>"; no shape raises.
   defp entity_name(entity, section_name, index) do
     value =
       Enum.find_value([:name, :id, :tag], fn field ->
@@ -242,8 +244,9 @@ defmodule AshAgentTools.Symbols do
       end)
 
     case value do
-      nil -> :"#{section_name}_#{index}"
-      value -> String.to_atom(to_string(value))
+      nil -> "#{section_name}_#{index}"
+      value when is_atom(value) -> value
+      value -> to_string(value)
     end
   end
 

@@ -19,7 +19,7 @@ if Code.ensure_loaded?(AshAi) do
     @behaviour Ash.Type.Enum
 
     @impl Ash.Type.Enum
-    def values, do: Enum.map(AshAgentTools.Search.valid_kinds(), &Atom.to_string/1)
+    def values, do: Enum.map(AshAgentTools.Search.valid_kinds(), &to_string/1)
 
     @impl Ash.Type.Enum
     def label(_value), do: nil
@@ -34,12 +34,12 @@ if Code.ensure_loaded?(AshAi) do
     def match?(value), do: match(value) != :error
 
     @impl Ash.Type.Enum
-    def match(value) when is_atom(value) do
-      if value in AshAgentTools.Search.valid_kinds(), do: {:ok, value}, else: :error
-    end
+    # A core kind is an atom and an extension kind its dsl_path string; either
+    # is matched by its spelling.
+    def match(value) when is_atom(value) or is_binary(value) do
+      spelling = to_string(value)
 
-    def match(value) when is_binary(value) do
-      case Enum.find(AshAgentTools.Search.valid_kinds(), &(Atom.to_string(&1) == value)) do
+      case Enum.find(AshAgentTools.Search.valid_kinds(), &(to_string(&1) == spelling)) do
         nil -> :error
         kind -> {:ok, kind}
       end
@@ -66,6 +66,7 @@ if Code.ensure_loaded?(AshAi) do
     @impl Ash.Type
     def dump_to_native(nil, _constraints), do: {:ok, nil}
     def dump_to_native(kind, _constraints) when is_atom(kind), do: {:ok, Atom.to_string(kind)}
+    def dump_to_native(kind, _constraints) when is_binary(kind), do: {:ok, kind}
     def dump_to_native(_value, _constraints), do: :error
   end
 end

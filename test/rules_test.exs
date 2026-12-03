@@ -30,13 +30,13 @@ defmodule AshAgentTools.RulesTest do
       report = AshAgentTools.Rules.describe(KYC)
 
       facts = Map.new(report.fact_schema, &{&1.name, &1})
-      status = Map.fetch!(facts, :status)
+      status = Map.fetch!(facts, "status")
 
       assert status.type == :atom
       assert status.one_of == ["active", "suspended"]
       assert status.missing == false
 
-      has_valid_kyc = Map.fetch!(facts, :has_valid_kyc)
+      has_valid_kyc = Map.fetch!(facts, "has_valid_kyc")
       assert has_valid_kyc.missing == :unknown
       assert has_valid_kyc.description =~ "no data means we cannot know"
     end
@@ -50,11 +50,11 @@ defmodule AshAgentTools.RulesTest do
       assert kyc_rule.severity == :medium
       assert kyc_rule.outcome == %{outcome: :noncompliant, gap: "kyc.valid_required"}
 
-      # projected JSON-safe: atoms render as strings
-      assert [%{op: :has, name: :status, value: "active"}, %{op: :has, name: :jurisdiction}] =
+      # names and :atom fact values are strings in the bundle
+      assert [%{op: :has, name: "status", value: "active"}, %{op: :has, name: "jurisdiction"}] =
                kyc_rule.applicability
 
-      assert [%{op: :neg, name: :has_valid_kyc, value: true}] = kyc_rule.failure_conditions
+      assert [%{op: :neg, name: "has_valid_kyc", value: true}] = kyc_rule.failure_conditions
 
       balance = Map.fetch!(rules, "acct.balance_frozen")
       assert [%{subject: %{var: "account"}}] = balance.failure_conditions
@@ -87,6 +87,9 @@ defmodule AshAgentTools.RulesTest do
 
       other = Enum.find(report.requirements, &(&1.rule_id == "acct.balance_frozen"))
       assert other.outcome == :not_applicable
+
+      # atom inputs are converted: the report spells names and :atom values as strings
+      assert %{subject: "customer", predicate: "status", value: "active"} in finding.consumed_facts
     end
 
     test "absence semantics surface as unknown, never silent compliance" do
@@ -100,7 +103,7 @@ defmodule AshAgentTools.RulesTest do
 
       finding = Enum.find(report.requirements, &(&1.rule_id == "kyc.valid_required"))
       assert finding.outcome == :unknown
-      assert Enum.any?(report.missing_facts, &(&1.predicate == :has_valid_kyc))
+      assert Enum.any?(report.missing_facts, &(&1.predicate == "has_valid_kyc"))
     end
 
     test "variables bind across facts" do
@@ -133,7 +136,7 @@ defmodule AshAgentTools.RulesTest do
       end
     end
 
-    test "a value outside an atom fact's one_of raises without making an atom" do
+    test "a value outside an :atom fact's one_of raises without making an atom" do
       value = "agent_status_#{System.unique_integer([:positive])}"
 
       assert_raise ArgumentError, ~r/status: value .* is outside one_of/, fn ->
@@ -143,7 +146,7 @@ defmodule AshAgentTools.RulesTest do
       assert_raise ArgumentError, fn -> String.to_existing_atom(value) end
     end
 
-    test "an atom value with no atom yet is present with another value" do
+    test "an :atom fact value matching no rule literal is present with another value" do
       facts = fn jurisdiction ->
         [
           {"customer", "status", "active"},
@@ -155,8 +158,8 @@ defmodule AshAgentTools.RulesTest do
       unseen = "agent_jurisdiction_#{System.unique_integer([:positive])}"
       report = AshAgentTools.evaluate_rules(KYC, facts.(unseen))
 
-      # As for a jurisdiction that is an atom already but not the regulated one:
-      # the fact is there, so the rule does not apply, and nothing is missing.
+      # As for any other jurisdiction than the regulated one: the fact is
+      # there, so the rule does not apply, and nothing is missing.
       assert report == AshAgentTools.evaluate_rules(KYC, facts.("suspended"))
       finding = Enum.find(report.requirements, &(&1.rule_id == "kyc.valid_required"))
       assert finding.outcome == :not_applicable
@@ -164,7 +167,7 @@ defmodule AshAgentTools.RulesTest do
       assert_raise ArgumentError, fn -> String.to_existing_atom(unseen) end
     end
 
-    test "an atom value with no atom yet joins, and reports as its name" do
+    test "an :atom fact value is a string that joins, and reports as itself" do
       [team, other] = for _ <- 1..2, do: "agent_team_#{System.unique_integer([:positive])}"
       path = team_bundle_fixture!()
 
