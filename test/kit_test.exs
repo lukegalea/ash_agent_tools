@@ -53,7 +53,8 @@ defmodule AshAgentTools.KitTest do
       File.write!(Path.join(root, "lib/long.ex"), "defmodule Long do\n#{body}\nend\n")
       assert {:ok, r} = Read.read(root, "lib/long.ex")
       assert Enum.any?(r.outline, &String.contains?(&1, "module Long"))
-      assert Enum.any?(r.outline, &String.contains?(&1, "f120"))
+      assert Enum.any?(r.outline, &String.contains?(&1, "f119"))
+      assert List.last(r.outline) =~ "1 more entries"
     end
 
     test "outlines Markdown headings" do

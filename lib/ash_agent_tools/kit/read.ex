@@ -115,11 +115,11 @@ defmodule AshAgentTools.Kit.Read do
         units
         |> Enum.filter(&(&1[:kind] in [:module, :function, :dsl_entity]))
         |> Enum.sort_by(& &1[:line])
-        |> Enum.take(@outline_max)
         |> Enum.map(fn unit ->
           span = unit[:span] || %{}
           "L#{unit[:line]}-#{span[:end_line] || unit[:line]} #{unit[:kind]} #{unit[:name_path]}"
         end)
+        |> cap()
 
       {:error, _} ->
         nil
@@ -133,9 +133,14 @@ defmodule AshAgentTools.Kit.Read do
     |> String.split(~r/\r?\n/)
     |> Enum.with_index(1)
     |> Enum.filter(fn {line, _} -> Regex.match?(~r/^\#{1,6}\s/, line) end)
-    |> Enum.take(@outline_max)
     |> Enum.map(fn {line, n} -> "L#{n} #{line}" end)
+    |> cap()
   end
+
+  defp cap(entries) when length(entries) > @outline_max,
+    do: Enum.take(entries, @outline_max) ++ ["… #{length(entries) - @outline_max} more entries (page with offset)"]
+
+  defp cap(entries), do: entries
 
   defp to_int(value, _default) when is_integer(value), do: value
 
