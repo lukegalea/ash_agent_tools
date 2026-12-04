@@ -47,7 +47,16 @@ Elixir caller gets back.
   that is not loaded gives no entries. A module that is not a loaded Ash
   resource gives empty groups (it gave `[]` before).
 - `mix ash_agent.references RESOURCE NAME [--kind KIND]` prints them.
-- `context/3` and the safe-delete gate are unchanged.
+- `context/3` is unchanged.
+- The safe-delete gate (`safe_delete_entity/2`) counts the `extensions`
+  group as references, so a field or action only an A2UI table, a JSON:API
+  or GraphQL option, an ash_ai tool or a strangler mapping names is no
+  longer deleted as unreferenced. It refuses with `references_unknown` (and
+  the `unreadable` list) when a declaration that could refer to the entity
+  could not be read, including the resource's own actions and
+  relationships (`references_for/3` lists that failure in `unreadable` with
+  `extension: :ash`; it gave empty groups before). Unknown never reads as
+  "nothing refers to it".
 
 ### Semantic manifest
 

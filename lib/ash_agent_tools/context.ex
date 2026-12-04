@@ -365,7 +365,8 @@ defmodule AshAgentTools.Context do
       the declaring modules failed). A declaration that raised is listed
       here rather than skipped, so an empty `extensions` list with
       a non-empty `unreadable` one is "unknown", never "nothing refers to
-      this".
+      this". A resource whose own actions or relationships could not be
+      read is listed here too, with `extension: :ash`.
 
   A missing extension gives no entries, never an error. The first three
   groups keep the shape `context/3` reports under `references`; a module
@@ -386,18 +387,28 @@ defmodule AshAgentTools.Context do
           unreadable: [map()]
         }
   def references_for(resource, kind, name) do
-    Map.merge(
-      core_references_for(resource, kind, name),
-      extension_references_for(resource, kind, name)
-    )
+    {core, core_unreadable} = core_references_for(resource, kind, name)
+    extensions = extension_references_for(resource, kind, name)
+
+    core
+    |> Map.merge(extensions)
+    |> Map.put(:unreadable, core_unreadable ++ extensions.unreadable)
   end
 
-  # What the safe-delete gate has always checked: a module it cannot read
-  # gives empty groups.
+  # The first three groups, and the failure when reading them raised: a
+  # resource whose actions or relationships cannot be read gives empty
+  # groups and an `unreadable` entry, never empty groups alone.
+  # A module that is not an Ash resource has none of these groups.
   defp core_references_for(resource, kind, name) do
-    references(%{module: resource}, %{kind: kind, name: name})
+    if Ash.Resource.Info.resource?(resource) do
+      {references(%{module: resource}, %{kind: kind, name: name}), []}
+    else
+      {references(nil, nil), []}
+    end
   rescue
-    _ -> references(nil, nil)
+    error ->
+      {references(nil, nil),
+       [%{extension: :ash, module: resource, error: Exception.message(error)}]}
   end
 
   defp extension_references_for(resource, kind, name) do
@@ -406,6 +417,12 @@ defmodule AshAgentTools.Context do
     else
       %{extensions: [], unreadable: []}
     end
+  rescue
+    error ->
+      %{
+        extensions: [],
+        unreadable: [%{extension: nil, module: resource, error: Exception.message(error)}]
+      }
   end
 
   # -- references (position-aware) --------------------------------------------
