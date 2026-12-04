@@ -22,7 +22,9 @@
 #         fires, so the baseline cannot silently outlive the code it excuses.
 #
 # In both modes a hit that matches a baseline entry (same law, file and
-# trimmed line) passes. The judge gates at its default floor, `likely`;
+# trimmed line) passes. Law #10 (atoms from strings) is the exception: it is
+# never baselined, and a baseline that lists a #10 entry fails both modes
+# before anything is judged. The judge gates at its default floor, `likely`;
 # review-tier hits are counted but never fail the run.
 #
 # The judge is this project's own Mix task, so `mix` compiles the project
@@ -46,6 +48,16 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 command -v jq >/dev/null || { echo "iron-laws: jq is required" >&2; exit 2; }
+
+# Law #10 (atoms from strings) is never baselined. The atom table is never
+# collected, and a conversion that is safe today is a denial of service as
+# soon as a caller passes it input. Fix the code instead: keep the value a
+# string, or use String.to_existing_atom/1 or a fixed allow-list.
+if [ -f "$baseline" ] && jq -e 'any(.[]; .law == "10")' "$baseline" >/dev/null; then
+  echo "iron-laws: $baseline lists a law #10 hit; law #10 cannot be baselined:" >&2
+  jq -r '.[] | select(.law == "10") | "  #10  \(.file)  \(.text)"' "$baseline" >&2
+  exit 1
+fi
 
 pathspec=('lib/*.ex' 'lib/*.heex')
 
@@ -98,7 +110,7 @@ run_diff() {
   new="$(jq -c '{law, file, text}' "$tmp/diff-hits" | sort -u | comm -23 - <(baseline_keys))"
 
   if [ -z "$new" ]; then
-    echo "iron-laws diff: clean since ${base:0:12} ($(jq -r '.counts.review' "$tmp/diff.json") review-tier notes, $(wc -l < "$tmp/diff-hits") baselined hits)"
+    echo "iron-laws diff: clean since ${base:0:12} ($(jq -r '.counts.review' "$tmp/diff.json") review-tier notes, $(wc -l < "$tmp/diff-hits") baselined hits, $(jq '[(.sources // [.])[] | .marked // [] | length] | add // 0' "$tmp/diff.json") marked)"
     return 0
   fi
 
@@ -146,7 +158,7 @@ run_tree() {
   fi
 
   if [ "$status" -eq 0 ]; then
-    echo "iron-laws tree: $(wc -l < "$tmp/found") hits, all in the reviewed baseline"
+    echo "iron-laws tree: $(wc -l < "$tmp/found") hits, all in the reviewed baseline; $(jq '[(.sources // [.])[] | .marked // [] | length] | add // 0' "$tmp/tree.json") marked law-10 compile-time atoms"
   fi
 
   return "$status"

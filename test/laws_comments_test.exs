@@ -35,6 +35,14 @@ defmodule AshAgentTools.Laws.CommentsTest do
       assert Comments.blank("    # only a comment") == "    "
     end
 
+    test "keeps # inside single-quoted atoms and charlists" do
+      assert Comments.blank(~S|k = :'#{x}' # note|) == ~S|k = :'#{x}' |
+      assert Comments.blank(~S|c = 'a # b' # note|) == ~S|c = 'a # b' |
+      assert Comments.blank(~S|c = 'it\'s #{x}' # note|) == ~S|c = 'it\'s #{x}' |
+      assert Comments.blank(~S|s = "it's # here" # note|) == ~S|s = "it's # here" |
+      assert Comments.blank(~S|c = '"' # note|) == ~S|c = '"' |
+    end
+
     test "blanks doc heredocs, with or without ~S, and one-line doc strings" do
       source = """
       @moduledoc ~S\"\"\"

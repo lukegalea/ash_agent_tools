@@ -114,11 +114,32 @@ defmodule AshAgentTools.Laws do
   # the rest of the file as "mount body".
   @block_cap 400
 
+  # A reviewed compile-time atom carries this marker, with a reason of three
+  # words or more, on the atom's line or on a comment-only line directly above
+  # it (where `mix format` puts a trailing comment). Only detectors with
+  # `markable?: true` (law #10's interpolated atoms and keys) accept it; the
+  # String.to_atom family never does. A line that names law-10 in a comment
+  # but does not match the full marker stays a hit, with a hint that asks for
+  # the reason.
+  @compile_time_marker ~r/#\s*law-10:\s*compile-time\s*[-–—:]\s*(?<reason>\w\S*(?:\s+\S+){2,})/u
+  @compile_time_tag ~r/#\s*law-10\b/
+  @comment_only ~r/^\s*#/
+  @compile_time_marker_hint "a law-10 marker needs a reason of three words or more, on the line " <>
+                              "or on a comment line directly above it: " <>
+                              "`# law-10: compile-time — <reason>` — "
+
+  # Files under a `test/` directory may build atoms by interpolation: a test
+  # runs once, on input it writes itself.
+  @test_paths ["**/test/**"]
+
   # The codified registry. Ids are zero-padded to match the canonical
   # numbering; `category` mirrors the canonical grouping. Detectors:
   #
   #   * `:line`   — regex per line; `unless_next` suppresses the hit when the
-  #                 following line matches (e.g. `join:` continued by `on:`)
+  #                 following line matches (e.g. `join:` continued by `on:`);
+  #                 `exclude` (globs) keeps the detector off matching paths;
+  #                 `markable?: true` lets a reviewed line carry the law-10
+  #                 compile-time marker (`@compile_time_marker`)
   #   * `:mount`  — regex per line inside `def mount` bodies; `guarded_by`
   #                 suppresses the whole block when it matches (e.g. the
   #                 block contains `connected?`)
@@ -423,7 +444,10 @@ defmodule AshAgentTools.Laws do
       summary:
         "The atom table is never garbage-collected and has a hard size limit: turning user " <>
           "input into atoms is a DoS. Use String.to_existing_atom or a fixed allow-list. " <>
-          "(A compile-time-constant call is the documented exception — the human judges context.)",
+          "An atom interpolated at compile time (a transformer, a macro, a module attribute) " <>
+          "carries `# law-10: compile-time — <reason>` on its line or on a comment line " <>
+          "directly above it; String.to_atom and its relatives cannot be marked. Files " <>
+          "under test/ may interpolate atoms.",
       detectors: [
         %{
           kind: :line,
@@ -431,7 +455,7 @@ defmodule AshAgentTools.Laws do
           pattern: ~r/\bString\.to_atom\(/,
           hint:
             "String.to_atom/1 on dynamic input exhausts the atom table (never GC'd) — use " <>
-              "String.to_existing_atom/1 or a fixed allow-list (compile-time constants excepted)"
+              "String.to_existing_atom/1 or a fixed allow-list"
         },
         %{
           kind: :line,
@@ -456,6 +480,38 @@ defmodule AshAgentTools.Laws do
           hint:
             "binary_to_atom/2 on dynamic input exhausts the atom table — use " <>
               "binary_to_existing_atom/2 or a fixed allow-list"
+        },
+        # A quoted atom with interpolation builds an atom at runtime, just as
+        # String.to_atom/1 does. The colon may not follow a word character
+        # (`key:"..."` in a string), a quote (`"key":"..."`, JSON in a string)
+        # or another colon; an escaped `\#{` is skipped.
+        %{
+          kind: :line,
+          tier: :definite,
+          pattern: ~r/(?<![\w:\\"'])(?::"(?:[^"\\]|\\.)*|:'(?:[^'\\]|\\.)*)#\{/,
+          markable?: true,
+          exclude: @test_paths,
+          hint:
+            "an interpolated quoted atom builds an atom from a runtime value and exhausts " <>
+              "the atom table — keep the value a string, or use " <>
+              "String.to_existing_atom/1 or a fixed allow-list"
+        },
+        # The same atom written as a keyword or map key. Likely, not definite:
+        # a regex cannot tell an opening quote from a closing one, and a
+        # heredoc that templates JSON or YAML has the same shape. Every
+        # interpolation in the key must close before the quote, so a string
+        # inside one (`#{if e, do: ": " <> e}`) is not read as the key.
+        %{
+          kind: :line,
+          tier: :likely,
+          pattern:
+            ~r/(?:^\+?|[\s\[({,])"(?:[^"\\{]|\\.|#\{[^{}"]*\})*#\{[^{}"]*\}(?:[^"\\{]|\\.|#\{[^{}"]*\})*":(?=\s|$)/,
+          markable?: true,
+          exclude: @test_paths,
+          hint:
+            "an interpolated quoted key builds an atom from a runtime value and exhausts " <>
+              "the atom table — keep the key a string (\"k\" => v), or use " <>
+              "String.to_existing_atom/1 or a fixed allow-list"
         }
       ]
     },
@@ -727,11 +783,42 @@ defmodule AshAgentTools.Laws do
 
   The report is JSON-encodable (`Jason.encode!/1` always works; atoms encode
   as strings). `clean?` is true exactly when the (filtered) `violations` list
-  is empty. `laws_without_detectors` lists the selected laws this mechanical
-  pass cannot see — the human/agent review checklist.
+  is empty.
+
+  `marked` lists the law #10 hits a reviewer excused with the compile-time
+  marker, `# law-10: compile-time — <reason>` (the separator may be `—`, `–`,
+  `-` or `:`, and the reason needs three words or more), each with its
+  `reason`. Write the marker on its own line directly above the code:
+
+      # law-10: compile-time — named after a declared question
+      name = :"answer_\#{question.name}"
+
+  `mix format` moves a trailing comment onto its own line above the code, so
+  that is where a marker ends up. The judge accepts it there, or on the hit's
+  own line. A line above counts only when it holds nothing but a comment
+  (optional whitespace, then `#`) and sits right above the hit: a blank line,
+  a code line or another comment in between breaks it, and a trailing marker
+  on a code line covers that line only. Only an interpolated quoted atom or
+  key can be marked; `String.to_atom/1` and its relatives cannot. The marker
+  is read from the raw lines, so it works with `:ignore_comments` and
+  `:diff?`. In a diff the line above is the nearest context (` `) or added
+  (`+`) line in the same hunk, removed lines skipped; a hit on a hunk's first
+  line (as `git diff -U0` produces) has no line above in the diff, so only a
+  same-line marker counts there. A malformed marker, on either line, leaves
+  the hit in `violations` with a hint that asks for the reason. Marked hits
+  are not in `counts`. Those two detectors also skip any path with a `test/`
+  directory in it (`test/...`, `apps/a/test/...`); a snippet has no path and
+  is never skipped.
+
+  `laws_without_detectors` lists the selected laws this mechanical pass
+  cannot see — the human/agent review checklist.
   """
   @spec judge(String.t(), keyword()) :: map()
   def judge(source, opts \\ []) when is_binary(source) do
+    # The compile-time marker is a comment, so it is read from the raw lines
+    # even when comments are blanked before judging.
+    raw_lines = String.split(source, ["\r\n", "\n"])
+
     source =
       if Keyword.get(opts, :ignore_comments, false),
         do: AshAgentTools.Laws.Comments.blank(source, diff?: Keyword.get(opts, :diff?, false)),
@@ -745,7 +832,7 @@ defmodule AshAgentTools.Laws do
     diff? = Keyword.get(opts, :diff?, false)
     meta = %{file: path, lines: lines, diff?: diff?}
 
-    {checked, raw_violations} =
+    {checked, hits} =
       if diff? do
         # Each added line is judged under the file its hunk belongs to, so a
         # law scoped with `paths` applies hunk by hunk.
@@ -761,19 +848,33 @@ defmodule AshAgentTools.Laws do
         laws_for = fn no -> Map.get(by_file, file_for.(no), []) end
 
         {selected,
-         line_violations(added_diff_lines(lines), lines, laws_for, file_for) ++
+         line_violations(
+           added_diff_lines(lines),
+           lines,
+           %{raw_lines: raw_lines, diff?: true},
+           laws_for,
+           file_for
+         ) ++
            custom_violations(source, selected, meta)}
       else
         applicable = Enum.filter(selected, &applies?(&1, path))
         indexed = Enum.with_index(lines, 1)
 
         {applicable,
-         line_violations(indexed, lines, fn _no -> applicable end, fn _no -> path end) ++
+         line_violations(
+           indexed,
+           lines,
+           %{raw_lines: raw_lines, diff?: false},
+           fn _no -> applicable end,
+           fn _no -> path end
+         ) ++
            mount_violations(lines, applicable, path) ++
            window_violations(lines, applicable, path) ++
            file_violations(source, lines, applicable, path) ++
            custom_violations(source, applicable, meta)}
       end
+
+    {marked, raw_violations} = Enum.split_with(hits, &match?({:marked, _}, &1))
 
     violations =
       raw_violations
@@ -788,6 +889,7 @@ defmodule AshAgentTools.Laws do
       laws_checked: length(checked),
       violations: violations,
       counts: counts,
+      marked: marked |> Enum.map(&elem(&1, 1)) |> Enum.sort_by(&{&1.line, &1.law}),
       clean?: violations == [],
       laws_without_detectors:
         selected |> Enum.filter(&(&1.detectors == [])) |> Enum.map(&without_detector/1)
@@ -803,16 +905,79 @@ defmodule AshAgentTools.Laws do
 
   # ── detector kinds ──────────────────────────────────────────────────────
 
-  defp line_violations(pairs, all_lines, laws_for, file_for) do
+  defp line_violations(pairs, all_lines, raw, laws_for, file_for) do
     for {line, no} <- pairs,
         law <- laws_for.(no),
         det <- law.detectors,
         det.kind == :line,
+        detector_applies?(det, file_for.(no)),
         Regex.match?(det.pattern, line),
         not next_line_suppressed?(det, all_lines, no) do
-      violation(law, det, no, line, file_for.(no))
+      line_hit(law, det, no, line, raw, file_for.(no))
     end
   end
+
+  # A markable hit whose line, or the comment-only line directly above it,
+  # carries the full compile-time marker is reported under `marked`, not as a
+  # violation. A marker line that names law-10 without a well-formed marker
+  # leaves the hit in place, and its hint asks for the reason.
+  defp line_hit(law, %{markable?: true} = det, no, line, raw, file) do
+    same = Enum.at(raw.raw_lines, no - 1) || line
+    candidates = [same | comment_line_above(raw, no)]
+
+    cond do
+      captures = Enum.find_value(candidates, &Regex.named_captures(@compile_time_marker, &1)) ->
+        {:marked,
+         law
+         |> violation(det, no, same, file)
+         |> Map.put(:reason, String.trim(captures["reason"]))}
+
+      Enum.any?(candidates, &Regex.match?(@compile_time_tag, &1)) ->
+        violation(law, %{det | hint: @compile_time_marker_hint <> det.hint}, no, line, file)
+
+      true ->
+        violation(law, det, no, line, file)
+    end
+  end
+
+  defp line_hit(law, det, no, line, _raw, file), do: violation(law, det, no, line, file)
+
+  # The line directly above line `no`, as a one-element list when it holds
+  # only a comment (`mix format` puts a trailing comment there), else `[]`.
+  # Raw lines, so a blanked comment still counts. In a diff, the line above is
+  # the nearest earlier context (` `) or added (`+`) line, prefix stripped;
+  # removed lines (`-`) and `\ No newline` notes are not in the new file and
+  # are stepped over, and a hunk header ends the search: the first line of a
+  # hunk has no line above in the diff.
+  defp comment_line_above(raw, no) do
+    above = line_above(raw, no)
+    if is_binary(above) and Regex.match?(@comment_only, above), do: [above], else: []
+  end
+
+  defp line_above(%{raw_lines: raw_lines, diff?: true}, no),
+    do: diff_line_above(raw_lines, no - 2)
+
+  defp line_above(_raw, 1), do: nil
+  defp line_above(%{raw_lines: raw_lines}, no), do: Enum.at(raw_lines, no - 2)
+
+  defp diff_line_above(_raw_lines, index) when index < 0, do: nil
+
+  defp diff_line_above(raw_lines, index) do
+    case Enum.at(raw_lines, index) do
+      "-" <> _ -> diff_line_above(raw_lines, index - 1)
+      "\\" <> _ -> diff_line_above(raw_lines, index - 1)
+      " " <> rest -> rest
+      "+" <> rest -> rest
+      _ -> nil
+    end
+  end
+
+  # A detector's own `exclude` globs keep it off matching paths. A source with
+  # no path (a snippet) is never excluded.
+  defp detector_applies?(_det, nil), do: true
+
+  defp detector_applies?(det, path),
+    do: not Enum.any?(Map.get(det, :exclude) || [], &glob_match?(&1, path))
 
   defp next_line_suppressed?(%{unless_next: pattern}, lines, no) do
     case Enum.at(lines, no) do

@@ -101,7 +101,7 @@ defmodule AshAgentTools.Mcp.Cards do
             description: "Restrict the search to these symbol kinds.",
             items: %{
               type: "string",
-              enum: Enum.map(AshAgentTools.Search.valid_kinds(), &Atom.to_string/1)
+              enum: Enum.map(AshAgentTools.Search.valid_kinds(), &to_string/1)
             }
           }
         },

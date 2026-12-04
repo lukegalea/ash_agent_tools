@@ -507,7 +507,8 @@ defmodule AshAgentToolsTest do
       sorted =
         Enum.sort_by(
           results,
-          &{AshAgentTools.Registry.module_name(&1.resource), &1.kind, &1.name}
+          &{AshAgentTools.Registry.module_name(&1.resource), to_string(&1.kind),
+           to_string(&1.name)}
         )
 
       assert results == sorted

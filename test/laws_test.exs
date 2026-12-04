@@ -173,6 +173,493 @@ defmodule AshAgentTools.LawsTest do
     end
   end
 
+  describe "judge/2 — #10 atoms built by interpolation" do
+    defp law_10(source, opts \\ []) do
+      source
+      |> Laws.judge(Keyword.merge([laws: ["10"], min_tier: :review], opts))
+      |> Map.fetch!(:violations)
+    end
+
+    test "an interpolated quoted atom is a definite #10" do
+      for source <- [
+            ~S|key = :"#{x}"|,
+            ~S|key = :"prefix_#{x}"|,
+            ~S|key = :"#{x}_suffix"|,
+            ~S|key = :'#{x}'|,
+            ~S|key = :'prefix_#{x}'|,
+            ~S|apply(mod, :"handle_#{event}", [])|,
+            ~S|Module.concat([:"Elixir.#{name}"])|
+          ] do
+        assert [violation] = law_10(source), "expected a #10 hit in #{source}"
+        assert %{tier: :definite, category: :security, line: 1} = violation
+        assert violation.hint =~ "String.to_existing_atom/1"
+        assert violation.hint =~ "allow-list"
+        assert violation.hint =~ "string"
+      end
+    end
+
+    test "an interpolated quoted key in a keyword list or map is a likely #10" do
+      for source <- [
+            ~S|opts = ["#{x}": 1]|,
+            ~S|opts = ["prefix_#{x}": 1, other: 2]|,
+            ~S|map = %{"#{x}": 1}|,
+            ~S|call(a, "#{x}": 1)|,
+            ~S|  "#{x}": value,|
+          ] do
+        assert [violation] = law_10(source), "expected a #10 hit in #{source}"
+        assert %{tier: :likely, category: :security} = violation
+        assert violation.hint =~ "String.to_existing_atom/1"
+      end
+    end
+
+    test "quoted atoms without interpolation are clean" do
+      for source <- [
+            ~S|key = :"foo-bar"|,
+            ~S|mod = :"Elixir.Foo"|,
+            ~S|key = :'foo bar'|,
+            ~S|opts = ["foo-bar": 1]|,
+            ~S|key = :"\#{not_interpolated}"|,
+            ~S|x = :"a" <> "#{b}"|
+          ] do
+        assert law_10(source) == [], "expected no #10 hit in #{source}"
+      end
+    end
+
+    test "interpolation in an ordinary string or sigil is clean" do
+      for source <- [
+            ~S|s = "#{x}"|,
+            ~S|s = "prefix_#{x}"|,
+            ~S|s = "#{a}: #{b}"|,
+            ~S|IO.puts("#{k}: #{v}")|,
+            ~S|s = "key:" <> "#{x}"|,
+            ~S|s = "#{a}" <> ": " <> b|,
+            ~S|s = ~s(#{x})|,
+            ~S|s = ~s(prefix: #{x})|,
+            ~S|s = ~S(#{x})|,
+            ~S|s = "say :\"#{x}\""|,
+            ~S|label = "count: #{n}"|,
+            ~S|opts = [key: "#{x}"]|,
+            ~S|m = %{"#{x}" => 1}|,
+            ~S|body = ~s({"dsn":"#{dsn}"})|,
+            ~S|assert out =~ ~s("ref":"#{ref}")|,
+            ~S|msg = "The request #{status}#{if code, do: ": " <> code, else: ""}."|,
+            ~S|where = " at #{name}#{if error, do: ": " <> error}"|
+          ] do
+        assert law_10(source) == [], "expected no #10 hit in #{source}"
+      end
+    end
+
+    test "is judged on the added lines of a diff, at the diff's line number" do
+      diff = ~S"""
+      diff --git a/lib/x.ex b/lib/x.ex
+      --- a/lib/x.ex
+      +++ b/lib/x.ex
+      @@ -1,3 +1,4 @@
+      -old = :"#{removed}"
+       ctx = :"#{context}"
+      +new = :"handle_#{event}"
+      +opts = ["#{key}": 1]
+      +clean = "#{x}"
+      """
+
+      assert [
+               %{line: 7, tier: :definite, file: "lib/x.ex"},
+               %{line: 8, tier: :likely, file: "lib/x.ex"}
+             ] = law_10(diff, diff?: true)
+    end
+
+    test "a comment that mentions the form is blanked by ignore_comments" do
+      source = ~S"""
+      # never write :"#{x}" here
+      def f(x), do: :"#{x}"
+      def g(x), do: :'#{x}' # nor ["#{x}": 1]
+      """
+
+      assert Enum.map(law_10(source), & &1.line) == [1, 2, 3, 3]
+      assert Enum.map(law_10(source, ignore_comments: true), & &1.line) == [2, 3]
+    end
+
+    test "mix ash_agent.laws --diff --ignore-comments judges only added code" do
+      diff = ~S"""
+      diff --git a/lib/x.ex b/lib/x.ex
+      --- a/lib/x.ex
+      +++ b/lib/x.ex
+      @@ -1,1 +1,3 @@
+      +# a note about :"#{x}"
+      +key = :"#{x}" # and ["#{y}": 1]
+      +clean = "#{x}"
+      """
+
+      path = Path.join(System.tmp_dir!(), "law10-#{System.unique_integer([:positive])}.diff")
+      File.write!(path, diff)
+      on_exit(fn -> File.rm(path) end)
+
+      run = fn args ->
+        ExUnit.CaptureIO.capture_io(fn ->
+          Mix.Tasks.AshAgent.Laws.run([path, "--law", "10" | args])
+        end)
+        |> Jason.decode!()
+        |> Map.fetch!("violations")
+        |> Enum.map(&{&1["line"], &1["tier"]})
+      end
+
+      assert run.(["--diff"]) == [{5, "definite"}, {6, "definite"}, {6, "likely"}]
+      assert run.(["--diff", "--ignore-comments"]) == [{6, "definite"}]
+    end
+  end
+
+  describe "judge/2 — #10 compile-time marker" do
+    defp judge_10(source, opts \\ []) do
+      Laws.judge(source, Keyword.merge([laws: ["10"], min_tier: :review], opts))
+    end
+
+    defp run_laws_task(args) do
+      ExUnit.CaptureIO.capture_io(fn -> Mix.Tasks.AshAgent.Laws.run(args) end)
+      |> Jason.decode!()
+    end
+
+    defp temp_file(name, content) do
+      dir = Path.join(System.tmp_dir!(), "law10-#{System.unique_integer([:positive])}")
+      path = Path.join(dir, name)
+      File.mkdir_p!(Path.dirname(path))
+      File.write!(path, content)
+      on_exit(fn -> File.rm_rf(dir) end)
+      path
+    end
+
+    test "a marked interpolated atom is not a hit, and is listed under marked" do
+      for {source, tier, reason} <- [
+            {~S|def name(q), do: :"check_#{q}" # law-10: compile-time — named after a declared question|,
+             :definite, "named after a declared question"},
+            {~S|@pool for i <- 0..255, do: :"slot_#{i}" # law-10: compile-time - a fixed pool of 256|,
+             :definite, "a fixed pool of 256"},
+            {~S|key = :'#{name}' # law-10: compile-time: the macro argument is a literal|,
+             :definite, "the macro argument is a literal"},
+            {~S|opts = ["#{field}": 1] # law-10: compile-time – fields come from the DSL|,
+             :likely, "fields come from the DSL"}
+          ] do
+        report = judge_10(source)
+        assert report.violations == [], "expected #{source} to be marked"
+        assert report.clean?
+        assert report.counts == %{definite: 0, likely: 0, review: 0}
+
+        assert [%{law: "10", tier: ^tier, line: 1, file: nil, reason: ^reason} = marked] =
+                 report.marked
+
+        assert marked.text =~ "law-10: compile-time"
+      end
+    end
+
+    test "a clean report has no marked hits" do
+      assert judge_10("x = 1").marked == []
+    end
+
+    test "a marker without a reason of at least three words is a hit that asks for one" do
+      for source <- [
+            ~S|k = :"#{x}" # law-10: compile-time|,
+            ~S|k = :"#{x}" # law-10: compile-time —|,
+            ~S|k = :"#{x}" # law-10: compile-time — |,
+            ~S|k = :"#{x}" # law-10: compile-time — pool|,
+            ~S|k = :"#{x}" # law-10: compile-time - fixed pool|,
+            ~S|k = :"#{x}" # law-10: compile-time because this is fine|,
+            ~S|k = :"#{x}" # law-10 compile time — the names are declared|,
+            ~S|opts = ["#{x}": 1] # law-10: compile-time —|
+          ] do
+        report = judge_10(source)
+        assert [violation] = report.violations, "expected #{source} to stay a hit"
+        assert violation.hint =~ "reason", "expected a reason hint for #{source}"
+        assert violation.hint =~ "# law-10: compile-time —"
+        assert report.marked == []
+      end
+    end
+
+    test "a marker never excuses the String.to_atom family" do
+      for call <- [
+            "String.to_atom(x)",
+            "List.to_atom(x)",
+            ":erlang.list_to_atom(x)",
+            ":erlang.binary_to_atom(x, :utf8)"
+          ] do
+        source = "k = #{call} # law-10: compile-time — a fixed table of names"
+        report = judge_10(source)
+        assert [%{tier: :definite} = violation] = report.violations, "expected a hit in #{source}"
+        assert violation.hint =~ "_existing_atom"
+        assert report.marked == []
+      end
+
+      mixed = ~S|{String.to_atom(a), :"#{b}"} # law-10: compile-time — b is a declared name|
+      report = judge_10(mixed)
+      assert [%{hint: hint}] = report.violations
+      assert hint =~ "String.to_atom/1"
+      assert [%{line: 1}] = report.marked
+    end
+
+    test "a marker on the comment-only line directly above suppresses the hit" do
+      source = ~S"""
+      # law-10: compile-time — named after a declared question
+      def name(q), do: :"check_#{q}"
+
+        # law-10: compile-time – fields come from the DSL
+        opts = ["#{field}": 1]
+      """
+
+      for opts <- [[], [ignore_comments: true]] do
+        report = judge_10(source, opts)
+        assert report.violations == [], "expected a clean report with #{inspect(opts)}"
+        assert report.counts == %{definite: 0, likely: 0, review: 0}
+
+        assert [
+                 %{line: 2, tier: :definite, reason: "named after a declared question"},
+                 %{line: 5, tier: :likely, reason: "fields come from the DSL"}
+               ] = report.marked
+      end
+    end
+
+    test "a marker above covers only the next line, and nothing may sit between them" do
+      source = ~S"""
+      # law-10: compile-time — named after a declared question
+      def name(q), do: :"check_#{q}"
+      def other(q), do: :"other_#{q}"
+      # law-10: compile-time — two lines above the hit
+      # an unrelated comment
+      a = :"a_#{x}"
+      # law-10: compile-time — a blank line follows it
+
+      b = :"b_#{x}"
+      # law-10: compile-time — a code line follows it
+      x = 1
+      c = :"c_#{x}"
+      d = :"d_#{x}"
+      # law-10: compile-time — the marker is below the hit
+      """
+
+      for opts <- [[], [ignore_comments: true]] do
+        report = judge_10(source, opts)
+        assert Enum.map(report.violations, & &1.line) == [3, 6, 9, 12, 13]
+        assert Enum.all?(report.violations, &(not (&1.hint =~ "reason")))
+        assert [%{line: 2}] = report.marked
+      end
+    end
+
+    test "a trailing marker on a code line covers that line, not the next" do
+      source = ~S"""
+      def name(q), do: :"check_#{q}" # law-10: compile-time — named after a declared question
+      def other(q), do: :"other_#{q}"
+      """
+
+      for opts <- [[], [ignore_comments: true]] do
+        report = judge_10(source, opts)
+        assert [%{line: 2}] = report.violations
+        assert [%{line: 1, reason: "named after a declared question"}] = report.marked
+      end
+    end
+
+    test "a marker above without a reason of three words is a hit that asks for one" do
+      source = ~S"""
+      # law-10: compile-time — pool
+      k = :"#{x}"
+        # law-10: compile-time
+        opts = ["#{x}": 1]
+      """
+
+      for opts <- [[], [ignore_comments: true]] do
+        report = judge_10(source, opts)
+        assert [%{line: 2, hint: hint2}, %{line: 4, hint: hint4}] = report.violations
+        assert hint2 =~ "reason" and hint4 =~ "reason"
+        assert hint2 =~ "# law-10: compile-time —"
+        assert report.marked == []
+      end
+    end
+
+    test "a same-line marker still holds once mix format has moved it above the code" do
+      source = ~S"""
+      defmodule X do
+        def name(q), do: :"check_#{q}" # law-10: compile-time — named after a declared question
+        @opts ["#{field}": 1] # law-10: compile-time – fields come from the DSL
+        def other(q), do: :"other_#{q}"
+      end
+      """
+
+      formatted = source |> Code.format_string!() |> IO.iodata_to_binary()
+
+      # The formatter extracts every trailing comment to the line above.
+      assert formatted =~
+               ~r/^\s*# law-10: compile-time — named after a declared question\n\s*def name/m
+
+      refute formatted =~ ~r/do: :"check_#\{q\}"[ \t]*#/
+
+      for opts <- [[], [ignore_comments: true], [file: "lib/x.ex"]] do
+        report = judge_10(formatted, opts)
+        assert [%{text: ~S|def other(q), do: :"other_#{q}"|}] = report.violations
+
+        assert [
+                 %{reason: "named after a declared question"},
+                 %{reason: "fields come from the DSL"}
+               ] = report.marked
+      end
+    end
+
+    test "in diff mode a marker above may be a context line or an added line" do
+      diff = ~S"""
+      diff --git a/lib/x.ex b/lib/x.ex
+      --- a/lib/x.ex
+      +++ b/lib/x.ex
+      @@ -1,6 +1,12 @@
+       # law-10: compile-time — the marker is context
+      +key = :"#{x}"
+      +# law-10: compile-time — the marker is added
+      +other = :"#{y}"
+       # law-10: compile-time — the old line is replaced
+      -old = :"#{v}"
+      +new = :"#{v}"
+       # law-10: compile-time — pool
+      +short = :"#{s}"
+      +# law-10: compile-time — a blank line follows it
+      +
+      +gap = :"#{g}"
+      +# law-10: compile-time — the end of a hunk
+      @@ -20,1 +26,1 @@
+      +first = :"#{f}"
+      """
+
+      for opts <- [[diff?: true], [diff?: true, ignore_comments: true]] do
+        report = judge_10(diff, opts)
+
+        assert [%{line: 13, hint: hint}, %{line: 16}, %{line: 19}] = report.violations
+        assert hint =~ "reason"
+
+        assert [
+                 %{line: 6, file: "lib/x.ex", reason: "the marker is context"},
+                 %{line: 8, reason: "the marker is added"},
+                 %{line: 11, reason: "the old line is replaced"}
+               ] = report.marked
+      end
+
+      path = temp_file("above.diff", diff)
+      out = run_laws_task([path, "--law", "10", "--diff", "--ignore-comments"])
+      assert Enum.map(out["violations"], & &1["line"]) == [13, 16, 19]
+      assert Enum.map(out["marked"], & &1["line"]) == [6, 8, 11]
+    end
+
+    test "the marker is read from the raw line under ignore_comments" do
+      source = ~S"""
+      def name(q), do: :"check_#{q}" # law-10: compile-time — named after a declared question
+      def bad(q), do: :"bad_#{q}" # law-10: compile-time
+      """
+
+      report = judge_10(source, ignore_comments: true)
+      assert [%{line: 2, hint: hint}] = report.violations
+      assert hint =~ "reason"
+      assert [%{line: 1, reason: "named after a declared question"}] = report.marked
+    end
+
+    test "the marker works in diff mode, with and without ignore_comments" do
+      diff = ~S"""
+      diff --git a/lib/x.ex b/lib/x.ex
+      --- a/lib/x.ex
+      +++ b/lib/x.ex
+      @@ -1,1 +1,3 @@
+      +key = :"#{x}" # law-10: compile-time — the macro builds the name
+      +bad = :"#{y}" # law-10: compile-time — x
+      +other = :"#{z}"
+      """
+
+      for opts <- [[diff?: true], [diff?: true, ignore_comments: true]] do
+        report = judge_10(diff, opts)
+        assert [%{line: 6, hint: hint}, %{line: 7}] = report.violations
+        assert hint =~ "reason"
+
+        assert [%{line: 5, file: "lib/x.ex", reason: "the macro builds the name"}] =
+                 report.marked
+      end
+
+      path = temp_file("x.diff", diff)
+      out = run_laws_task([path, "--law", "10", "--diff", "--ignore-comments"])
+      assert Enum.map(out["violations"], & &1["line"]) == [6, 7]
+      assert [%{"line" => 5, "reason" => "the macro builds the name"}] = out["marked"]
+    end
+
+    test "files under a test/ path are exempt from the interpolated-atom detectors" do
+      source = ~S"""
+      key = :"#{x}"
+      opts = ["#{x}": 1]
+      """
+
+      for file <- [
+            "test/x_test.exs",
+            "./test/x_test.exs",
+            "foo/test/x_test.exs",
+            "test/support/fixtures.ex",
+            "apps/a/test/b/c_test.exs",
+            "/abs/path/test/x_test.exs"
+          ] do
+        assert judge_10(source, file: file).violations == [], "expected #{file} to be exempt"
+      end
+
+      for file <- [
+            "lib/x.ex",
+            "lib/contest/x.ex",
+            "lib/test_helpers.ex",
+            "testing/x.ex",
+            "lib/test.ex"
+          ] do
+        assert [%{tier: :definite}, %{tier: :likely}] = judge_10(source, file: file).violations,
+               "expected #{file} not to be exempt"
+      end
+    end
+
+    test "String.to_atom in a test file is still a hit" do
+      assert [%{tier: :definite}] =
+               judge_10("k = String.to_atom(x)", file: "test/x_test.exs").violations
+    end
+
+    test "in diff mode the exemption follows each hunk's +++ path" do
+      diff = ~S"""
+      diff --git a/test/x_test.exs b/test/x_test.exs
+      --- a/test/x_test.exs
+      +++ b/test/x_test.exs
+      @@ -1,1 +1,2 @@
+      +key = :"#{x}"
+      +bad = String.to_atom(x)
+      diff --git a/lib/x.ex b/lib/x.ex
+      --- a/lib/x.ex
+      +++ b/lib/x.ex
+      @@ -1,1 +1,1 @@
+      +key = :"#{x}"
+      """
+
+      assert [
+               %{line: 6, file: "test/x_test.exs", hint: hint},
+               %{line: 11, file: "lib/x.ex"}
+             ] = judge_10(diff, diff?: true).violations
+
+      assert hint =~ "String.to_atom/1"
+    end
+
+    test "a snippet has no path, so it is not exempt" do
+      assert [%{tier: :definite}] = judge_10(~S|key = :"#{x}"|).violations
+
+      out = run_laws_task(["--code", ~S|key = :"#{x}"|, "--law", "10"])
+      assert [%{"tier" => "definite"}] = out["violations"]
+    end
+
+    test "mix ash_agent.laws exempts a test file and lists marked hits per file" do
+      test_file = temp_file("test/x_test.exs", ~S|key = :"#{x}"| <> "\n")
+
+      lib_file =
+        temp_file(
+          "lib/x.ex",
+          ~S|key = :"#{x}" # law-10: compile-time — the macro builds the name| <> "\n"
+        )
+
+      out = run_laws_task([test_file, lib_file, "--law", "10"])
+      assert out["clean?"]
+      assert [test_report, lib_report] = out["sources"]
+      assert test_report["violations"] == [] and test_report["marked"] == []
+      assert [%{"line" => 1}] = lib_report["marked"]
+    end
+  end
+
   describe "judge/2 — mount block detectors" do
     @live_view """
     defmodule MyApp.PostLive do

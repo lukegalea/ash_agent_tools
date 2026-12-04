@@ -42,7 +42,15 @@
   AshAgentTools.Test.Journeys.Team,
   AshAgentTools.Test.Journeys.Ledger,
   AshAgentTools.Test.Journeys.Offboarding,
-  AshAgentTools.Test.Journeys.Teams
+  AshAgentTools.Test.Journeys.Teams,
+  # the signal fixtures (the domain map's signal graph): loaded here, not
+  # lazily by the first async test that names them, so discovery counts read
+  # the same set on every call
+  AshAgentTools.Test.Signals,
+  AshAgentTools.Test.SignalDomain,
+  AshAgentTools.Test.SignalSource,
+  AshAgentTools.Test.SignalSinkDomain,
+  AshAgentTools.Test.SignalSink
 ]
 |> Enum.each(&Code.ensure_loaded!/1)
 

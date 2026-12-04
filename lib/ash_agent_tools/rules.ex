@@ -33,7 +33,7 @@ if Code.ensure_loaded?(AshRules) do
 
     The generic symbols probe already indexes the rules DSL: a rule set's
     `fact_schema` entities are searchable as kind `rules_fact_schema`
-    (`AshAgentTools.semantic_search("kyc", kinds: [:rules_fact_schema])`) and
+    (`AshAgentTools.semantic_search("kyc", kinds: ["rules_fact_schema"])`) and
     name-addressable as `Module/rules_fact_schema/<fact>` via
     `AshAgentTools.resolve/1` — the DSL-level view of the same facts this
     module reports from the compiled bundle.
@@ -103,15 +103,18 @@ if Code.ensure_loaded?(AshRules) do
     `AshRules.Ir.Bundle.from_json/1` — the same admission path tenant
     bundles take). The facts are a list of `{subject, predicate, value}`
     triples; JSON spellings (three-element arrays, or maps with
-    `"subject"`/`"predicate"`/`"value"` keys) are accepted. String
-    predicates and subjects are matched to the bundle's existing atoms (an
-    existing-atom conversion, so nothing is added to the atom table), and
-    values are converted to the fact schema's declared types through
-    `AshRules.Ir.Fact.decode_value/2` — the library's own runtime
-    conversion, which makes no atoms — before evaluation. A value outside an
-    atom fact's `one_of` raises; a value of an atom fact without `one_of`
-    that names no existing atom matches no rule, as a fact that is present
-    with another value, and reports as the string it was given.
+    `"subject"`/`"predicate"`/`"value"` keys) are accepted. Predicate names
+    are strings in the bundle, so a string or an atom predicate matches. A
+    string subject matches a bundle subject spelled the same way, whether
+    the bundle declares it as a string or an atom. Values are converted to
+    the fact schema's declared types through `AshRules.Ir.Fact.decode_value/2`,
+    the library's own runtime conversion, before evaluation: an `:atom`
+    fact's value becomes a string, and a value outside a fact's `one_of`
+    raises. Nothing here makes an atom from a name or a value.
+
+    Names in the report are strings: fact and predicate names, variable
+    names in `bindings`, and the values of `:atom` facts. Subjects come back
+    as given (JSON-safe), and derived facts as the evaluator reports them.
 
     Pure: the evaluation touches only the triples you provide, never the
     host's data. Raises `ArgumentError` for unknown modules, unreadable or
@@ -154,26 +157,32 @@ if Code.ensure_loaded?(AshRules) do
       end
     end
 
-    # The bundle's ground subjects: a DSL-compiled bundle's are atoms, a
-    # JSON-admitted bundle's are strings (subjects are opaque terms matched
-    # by equality). JSON facts carry string subjects; a fact string is
-    # converted to its atom only when the bundle itself uses that atom, so
-    # both bundle worlds match without ever adding an atom to the table.
+    # The bundle's ground subjects, keyed by spelling. Subjects are opaque
+    # terms matched by equality: a DSL-compiled bundle's are usually atoms, a
+    # JSON-admitted bundle's strings. JSON facts carry string subjects, so a
+    # fact's string subject takes the bundle's own term when the bundle
+    # spells a subject that way. The lookup reads the bundle's terms; it
+    # never builds one from the fact.
     defp bundle_ground_subjects(bundle) do
       for rule <- bundle.rules,
           predicate <- AshRules.Ir.Rule.predicates(rule),
           not AshRules.Ir.Predicate.var?(predicate.subject),
-          into: MapSet.new() do
-        predicate.subject
+          spelling = subject_spelling(predicate.subject),
+          into: %{} do
+        {spelling, predicate.subject}
       end
     end
+
+    defp subject_spelling(subject) when is_binary(subject), do: subject
+    defp subject_spelling(subject) when is_atom(subject), do: Atom.to_string(subject)
+    defp subject_spelling(_subject), do: nil
 
     # {subject, predicate, value} | [subject, predicate, value] |
     # %{"subject" => s, "predicate" => p, "value" => v}
     defp normalize_triple(bundle, subjects, {subject, predicate, value}) do
       {
         normalize_subject(subjects, subject),
-        predicate_atom!(bundle, predicate),
+        predicate,
         decode_value!(bundle, predicate, value)
       }
     end
@@ -206,47 +215,21 @@ if Code.ensure_loaded?(AshRules) do
             "fact entries need \"subject\", \"predicate\" and \"value\" keys, got: #{inspect(fact)}"
     end
 
-    # A fact string subject becomes its atom only when the bundle itself
-    # declares that atom subject (existing-atom conversion, never a new atom).
-    defp normalize_subject(subjects, subject) when is_binary(subject) do
-      cond do
-        MapSet.member?(subjects, subject) ->
-          subject
-
-        String.to_existing_atom(subject) in subjects ->
-          String.to_existing_atom(subject)
-
-        true ->
-          subject
-      end
-    rescue
-      ArgumentError -> subject
-    end
+    # A fact's string subject takes the bundle's term of the same spelling;
+    # any other subject is passed through as the opaque term it is.
+    defp normalize_subject(subjects, subject) when is_binary(subject),
+      do: Map.get(subjects, subject, subject)
 
     defp normalize_subject(_subjects, subject), do: subject
 
-    # Predicate names are schema-declared atoms: the atom always exists when
-    # the triple is valid, so to_existing_atom is safe; anything else stays
-    # as-is and becomes the evaluator's structured unknown-predicate error.
-    defp predicate_atom!(_bundle, predicate) when is_atom(predicate), do: predicate
-
-    defp predicate_atom!(_bundle, predicate) when is_binary(predicate) do
-      String.to_existing_atom(predicate)
-    rescue
-      ArgumentError -> predicate
-    end
-
-    defp predicate_atom!(_bundle, predicate), do: predicate
-
     # Values arrive as decoded JSON; the schema's fact entry says what they
-    # must become (atom facts from strings, ISO dates, ...). The conversion is
-    # the library's runtime decoder, which makes no atoms: a value outside an
-    # atom fact's `one_of` raises, and a name with no atom yet stays a value no
-    # rule can match (`AshRules.Ir.UnseenAtom`), present rather than missing.
+    # must become (strings for `:atom` facts, ISO dates, ...). The conversion
+    # is the library's runtime decoder, given the fact entry so `one_of` is
+    # checked: a value outside it raises. A predicate the schema does not
+    # declare passes through and becomes the evaluator's structured
+    # unknown-predicate error.
     defp decode_value!(bundle, predicate, value) do
-      atom_predicate = predicate_atom!(bundle, predicate)
-
-      case AshRules.Ir.FactSchema.fetch(bundle.fact_schema, atom_predicate) do
+      case fetch_fact(bundle, predicate) do
         {:ok, fact} ->
           case AshRules.Ir.Fact.decode_value(fact, value) do
             {:ok, decoded} -> decoded
@@ -257,6 +240,11 @@ if Code.ensure_loaded?(AshRules) do
           value
       end
     end
+
+    defp fetch_fact(bundle, predicate) when is_binary(predicate) or is_atom(predicate),
+      do: AshRules.Ir.FactSchema.fetch(bundle.fact_schema, predicate)
+
+    defp fetch_fact(_bundle, _predicate), do: :error
 
     defp load_bundle_document(path) do
       with {:ok, body} <- read_document(path),
@@ -326,26 +314,22 @@ if Code.ensure_loaded?(AshRules) do
       do: %{
         subject: Types.to_json_safe(subject),
         predicate: name,
-        value: json_value(value)
+        value: Types.to_json_safe(value)
       }
 
     defp binding_entry(binding),
-      do: Map.new(binding, fn {name, value} -> {Types.to_json_safe(name), json_value(value)} end)
-
-    # An atom fact value with no atom yet reports as its name, as the atom would.
-    defp json_value(%AshRules.Ir.UnseenAtom{name: name}), do: name
-    defp json_value(value), do: Types.to_json_safe(value)
+      do: Map.new(binding, fn {name, value} -> {name, Types.to_json_safe(value)} end)
 
     defp fact_entry(fact) do
       %{
         name: fact.name,
         type: fact.type,
-        one_of: fact.one_of && Enum.map(fact.one_of, &to_string/1),
+        one_of: fact.one_of,
         cardinality: fact.cardinality,
         missing: fact.missing,
         description: fact.description,
         source: fact.source,
-        dependencies: Enum.map(fact.dependencies, &to_string/1),
+        dependencies: fact.dependencies,
         sensitive?: fact.sensitive?,
         tenant_scoped?: fact.tenant_scoped?
       }
@@ -385,7 +369,7 @@ if Code.ensure_loaded?(AshRules) do
       }
     end
 
-    defp term_entry(%AshRules.Ir.Var{name: name}), do: %{var: to_string(name)}
+    defp term_entry(%AshRules.Ir.Var{name: name}), do: %{var: name}
     defp term_entry(term), do: Types.to_json_safe(term)
 
     # -- discovery helpers ------------------------------------------------------

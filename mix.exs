@@ -165,14 +165,16 @@ defmodule AshAgentTools.MixProject do
         "Usage rules" => "https://github.com/lukegalea/ash_agent_tools/blob/HEAD/usage-rules.md"
       },
       files:
-        ~w(lib priv/gate priv/hooks mix.exs README.md LICENSE LICENSES usage-rules.md usage-rules .formatter.exs)
+        ~w(lib priv/gate priv/hooks mix.exs README.md CHANGELOG.md LICENSE LICENSES usage-rules.md usage-rules .formatter.exs)
     ]
   end
 
   defp docs do
     [
       main: "readme",
-      extras: ["README.md", "usage-rules.md", "usage-rules/iron-laws.md"] ++ extra_docs()
+      extras:
+        ["README.md", "CHANGELOG.md", "usage-rules.md", "usage-rules/iron-laws.md"] ++
+          extra_docs()
     ]
   end
 
