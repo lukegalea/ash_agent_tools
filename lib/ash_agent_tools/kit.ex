@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 ash_agent_tools contributors <https://github.com/lukegalea/ash_agent_tools>
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshAgentTools.Kit do
   @moduledoc """
   The coding kit: the workspace tools an agent needs to change a codebase,

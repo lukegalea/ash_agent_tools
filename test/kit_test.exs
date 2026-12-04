@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 ash_agent_tools contributors <https://github.com/lukegalea/ash_agent_tools>
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshAgentTools.KitTest do
   use ExUnit.Case, async: true
 
@@ -7,7 +11,12 @@ defmodule AshAgentTools.KitTest do
   setup do
     root = Path.join(System.tmp_dir!(), "kit-#{System.unique_integer([:positive])}")
     File.mkdir_p!(Path.join(root, "lib/sub"))
-    File.write!(Path.join(root, "lib/a.ex"), "defmodule A do\n  def one, do: 1\n\n  def two, do: 2\nend\n")
+
+    File.write!(
+      Path.join(root, "lib/a.ex"),
+      "defmodule A do\n  def one, do: 1\n\n  def two, do: 2\nend\n"
+    )
+
     File.write!(Path.join(root, "lib/sub/b.ex"), "defmodule B do\n  def three, do: 3\nend\n")
     File.write!(Path.join(root, "README.md"), "# Title\n\nText one.\n\n## Section\n\nMore.\n")
     File.write!(Path.join(root, ".gitignore"), "ignored/\n")
@@ -17,7 +26,17 @@ defmodule AshAgentTools.KitTest do
     {_, 0} = System.cmd("git", ["-C", root, "add", "."])
 
     {_, 0} =
-      System.cmd("git", ["-C", root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"])
+      System.cmd("git", [
+        "-C",
+        root,
+        "-c",
+        "user.email=t@t",
+        "-c",
+        "user.name=t",
+        "commit",
+        "-qm",
+        "init"
+      ])
 
     on_exit(fn -> File.rm_rf!(root) end)
     {:ok, root: root}
@@ -103,7 +122,12 @@ defmodule AshAgentTools.KitTest do
   describe "edit" do
     test "replaces a unique text and reports the change", %{root: root} do
       {:ok, %{digest: d}} = Read.read(root, "lib/a.ex")
-      assert {:ok, r} = Edit.edit(root, "lib/a.ex", "def two, do: 2", "def two, do: 22", expected_digest: d)
+
+      assert {:ok, r} =
+               Edit.edit(root, "lib/a.ex", "def two, do: 2", "def two, do: 22",
+                 expected_digest: d
+               )
+
       assert r.replacements == 1 and r.fuzzy == false
       assert r.changed_lines == %{start_line: 4, end_line: 4}
       assert r.diff =~ "-  def two, do: 2"
@@ -113,19 +137,33 @@ defmodule AshAgentTools.KitTest do
 
     test "refuses a stale digest and leaves the file", %{root: root} do
       before = File.read!(Path.join(root, "lib/a.ex"))
-      assert {:error, {:stale_file, _}} = Edit.edit(root, "lib/a.ex", "1", "9", expected_digest: "sha256:00")
+
+      assert {:error, {:stale_file, _}} =
+               Edit.edit(root, "lib/a.ex", "1", "9", expected_digest: "sha256:00")
+
       assert File.read!(Path.join(root, "lib/a.ex")) == before
     end
 
     test "refuses an ambiguous text unless replace_all", %{root: root} do
       assert {:error, {:ambiguous, 2, [2, 4]}} = Edit.edit(root, "lib/a.ex", "  def ", "  defp ")
-      assert {:ok, %{replacements: 2}} = Edit.edit(root, "lib/a.ex", "  def ", "  defp ", replace_all: true)
+
+      assert {:ok, %{replacements: 2}} =
+               Edit.edit(root, "lib/a.ex", "  def ", "  defp ", replace_all: true)
     end
 
     test "falls back to an indentation-insensitive match", %{root: root} do
-      assert {:ok, r} = Edit.edit(root, "lib/a.ex", "def one, do: 1\n\ndef two, do: 2", "  def one, do: :one")
+      assert {:ok, r} =
+               Edit.edit(
+                 root,
+                 "lib/a.ex",
+                 "def one, do: 1\n\ndef two, do: 2",
+                 "  def one, do: :one"
+               )
+
       assert r.fuzzy
-      assert File.read!(Path.join(root, "lib/a.ex")) == "defmodule A do\n  def one, do: :one\nend\n"
+
+      assert File.read!(Path.join(root, "lib/a.ex")) ==
+               "defmodule A do\n  def one, do: :one\nend\n"
     end
 
     test "no match explains itself", %{root: root} do
@@ -210,7 +248,14 @@ defmodule AshAgentTools.KitTest do
       assert %{severity: "warning", file: "harness/lib/a.ex", line: 3} = Enum.at(ds, 0)
       assert %{file: "harness/deps/ash_agent_tools/lib/x.ex"} = Enum.at(ds, 1)
       assert %{severity: "error", file: "harness/lib/b.ex", line: 7} = Enum.at(ds, 2)
-      assert %{severity: "error", file: "harness/lib/c.ex", line: 2, message: "CompileError: cannot compile module C"} = Enum.at(ds, 3)
+
+      assert %{
+               severity: "error",
+               file: "harness/lib/c.ex",
+               line: 2,
+               message: "CompileError: cannot compile module C"
+             } = Enum.at(ds, 3)
+
       assert %{severity: "error", file: "harness/lib/d.ex", line: nil} = Enum.at(ds, 4)
     end
   end

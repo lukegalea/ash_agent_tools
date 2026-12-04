@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 ash_agent_tools contributors <https://github.com/lukegalea/ash_agent_tools>
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshAgentTools.Kit.Read do
   @moduledoc """
   Ranged file reads: numbered lines, a page at a time, with the file's digest
@@ -138,7 +142,9 @@ defmodule AshAgentTools.Kit.Read do
   end
 
   defp cap(entries) when length(entries) > @outline_max,
-    do: Enum.take(entries, @outline_max) ++ ["… #{length(entries) - @outline_max} more entries (page with offset)"]
+    do:
+      Enum.take(entries, @outline_max) ++
+        ["… #{length(entries) - @outline_max} more entries (page with offset)"]
 
   defp cap(entries), do: entries
 

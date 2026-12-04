@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 ash_agent_tools contributors <https://github.com/lukegalea/ash_agent_tools>
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshAgentTools.Kit.Shell do
   @moduledoc """
   A scoped shell for a workspace: allow-listed commands, a persistent
@@ -96,7 +100,8 @@ defmodule AshAgentTools.Kit.Shell do
       sub == "branch" and Enum.any?(rest, &(not String.starts_with?(&1, "-"))) ->
         refuse("git branch #{Enum.join(rest, " ")}", "git branch (listing flags only)")
 
-      sub == "branch" and Enum.any?(rest, &(&1 in ~w(-d -D -m -M -c -C --delete --move --copy -f --force))) ->
+      sub == "branch" and
+          Enum.any?(rest, &(&1 in ~w(-d -D -m -M -c -C --delete --move --copy -f --force))) ->
         refuse("git branch #{Enum.join(rest, " ")}", "git branch (listing flags only)")
 
       true ->
@@ -199,7 +204,9 @@ defmodule AshAgentTools.Kit.Shell do
   end
 
   defp clip(line) do
-    if String.length(line) > @line_chars, do: String.slice(line, 0, @line_chars) <> " …[cut]", else: line
+    if String.length(line) > @line_chars,
+      do: String.slice(line, 0, @line_chars) <> " …[cut]",
+      else: line
   end
 
   defp artifact(root, out) do

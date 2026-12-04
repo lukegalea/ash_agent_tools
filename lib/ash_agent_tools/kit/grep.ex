@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 ash_agent_tools contributors <https://github.com/lukegalea/ash_agent_tools>
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshAgentTools.Kit.Grep do
   @moduledoc """
   Content search over a workspace, grouped by file and paged.
@@ -76,7 +80,7 @@ defmodule AshAgentTools.Kit.Grep do
       ["--json", "--max-columns", "#{@line_chars}", "--max-columns-preview"] ++
         if(opts[:ignore_case], do: ["-i"], else: []) ++
         if(opts[:fixed], do: ["-F"], else: []) ++
-        if(opts[:glob] not in [nil, ""], do: ["--glob", opts[:glob]], else: [])
+        if(opts[:glob] in [nil, ""], do: [], else: ["--glob", opts[:glob]])
 
     cmd = Enum.map_join(["rg" | flags] ++ ["-e", pattern, "--", target], " ", &Kit.shq/1)
 
@@ -110,9 +114,9 @@ defmodule AshAgentTools.Kit.Grep do
         if(opts[:fixed], do: ["-F"], else: ["-E"])
 
     spec =
-      if opts[:glob] not in [nil, ""],
-        do: [target, ":(glob)**/" <> opts[:glob]],
-        else: [target]
+      if opts[:glob] in [nil, ""],
+        do: [target],
+        else: [target, ":(glob)**/" <> opts[:glob]]
 
     cmd = Enum.map_join(["git" | flags] ++ ["-e", pattern, "--" | spec], " ", &Kit.shq/1)
 
@@ -146,7 +150,10 @@ defmodule AshAgentTools.Kit.Grep do
 
   defp clip(text) do
     text = String.trim_trailing(text, "\n")
-    if String.length(text) > @line_chars, do: String.slice(text, 0, @line_chars) <> "…", else: text
+
+    if String.length(text) > @line_chars,
+      do: String.slice(text, 0, @line_chars) <> "…",
+      else: text
   end
 
   defp to_int(v, _d) when is_integer(v), do: v

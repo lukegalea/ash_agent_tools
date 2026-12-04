@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 ash_agent_tools contributors <https://github.com/lukegalea/ash_agent_tools>
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshAgentTools.Kit.Diagnostics do
   @moduledoc """
   Compile diagnostics that matter to the change at hand.
@@ -69,25 +73,38 @@ defmodule AshAgentTools.Kit.Diagnostics do
     cond do
       header ->
         [_, severity, message] = header
-        {flush(done, current), %{severity: severity, message: String.trim(message), file: nil, line: nil}}
+
+        {flush(done, current),
+         %{severity: severity, message: String.trim(message), file: nil, line: nil}}
 
       raised ->
-        [_, kind, file, n, message] = raised
-        line_no = if n == "", do: nil, else: String.to_integer(n)
-        d = %{severity: "error", message: String.trim("#{kind}: #{message}"), file: file, line: line_no}
-        {[d | flush(done, current)], nil}
+        {[raised_diagnostic(raised) | flush(done, current)], nil}
 
       located ->
         [_, file, n | _] = located
         {done, %{current | file: file, line: String.to_integer(n)}}
 
-      current && current.file == nil && current.message == "" && String.trim(line) != "" ->
+      awaiting_message?(current, line) ->
         {done, %{current | message: String.trim(line)}}
 
       true ->
         {done, current}
     end
   end
+
+  defp raised_diagnostic([_, kind, file, n, message]) do
+    %{
+      severity: "error",
+      message: String.trim("#{kind}: #{message}"),
+      file: file,
+      line: if(n == "", do: nil, else: String.to_integer(n))
+    }
+  end
+
+  defp awaiting_message?(nil, _line), do: false
+
+  defp awaiting_message?(current, line),
+    do: current.file == nil and current.message == "" and String.trim(line) != ""
 
   defp flush(done, nil), do: done
   defp flush(done, d), do: [d | done]
@@ -119,7 +136,8 @@ defmodule AshAgentTools.Kit.Diagnostics do
 
     # A failed compile that printed no parseable error: show its tail.
     if code != 0 and errors == [],
-      do: Map.put(report, :tail, output |> String.split("\n") |> Enum.take(-30) |> Enum.join("\n")),
+      do:
+        Map.put(report, :tail, output |> String.split("\n") |> Enum.take(-30) |> Enum.join("\n")),
       else: report
   end
 
