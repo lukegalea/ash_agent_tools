@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 ash_agent_tools contributors <https://github.com/lukegalea/ash_agent_tools>
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshAgentTools.Kit.Json do
   @moduledoc """
   JSON edits by pointer (RFC 6901): a list of `set` and `delete`

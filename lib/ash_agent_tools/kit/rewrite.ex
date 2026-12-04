@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 ash_agent_tools contributors <https://github.com/lukegalea/ash_agent_tools>
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshAgentTools.Kit.Rewrite do
   @moduledoc """
   Codemods by AST pattern (`ExAST`): `pattern` and `replacement` are plain
