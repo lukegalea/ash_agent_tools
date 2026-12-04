@@ -34,6 +34,21 @@ Elixir caller gets back.
 - `AshAgentTools.Search.valid_kinds/0` returns the core kind atoms followed by
   the extension kind strings. The `:kinds` filter still takes either form.
 
+### References
+
+- `AshAgentTools.Context.references_for/3` is public and documented: what
+  refers to one field or action of a resource. The `actions`,
+  `relationships` and `code_interfaces` groups keep their shape. Two groups
+  are added: `extensions`, the references other Spark extensions declare
+  (A2UI table columns, tables and row actions; JSON:API routes and field
+  options; GraphQL queries, mutations and field options; ash_ai tools;
+  strangler mappings and keys), each `%{kind, module, name, source}`; and
+  `unreadable`, the declarations that raised while being read. An extension
+  that is not loaded gives no entries. A module that is not a loaded Ash
+  resource gives empty groups (it gave `[]` before).
+- `mix ash_agent.references RESOURCE NAME [--kind KIND]` prints them.
+- `context/3` and the safe-delete gate are unchanged.
+
 ### Semantic manifest
 
 - The manifest names each field of a resource it lists: `attribute`,
