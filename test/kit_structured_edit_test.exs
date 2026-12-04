@@ -136,7 +136,9 @@ defmodule AshAgentTools.KitStructuredEditTest do
                Symbol.edit(root, "lib/ops.ex", "Demo.Ops.size/1", "def size(list),do:   length( list )")
 
       assert report.format == :formatted
-      assert report.diagnostics.ok
+      # `ok` is false: the unused @timeout is a new warning in a touched file
+      assert report.diagnostics.errors == []
+      assert Enum.any?(report.diagnostics.new_warnings, &(&1.file == "lib/ops.ex"))
       assert read(root, "lib/ops.ex") =~ "  def size(list), do: length(list)\n"
       good = read(root, "lib/ops.ex")
 
