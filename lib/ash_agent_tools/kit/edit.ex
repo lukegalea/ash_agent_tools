@@ -183,10 +183,12 @@ defmodule AshAgentTools.Kit.Edit do
   @doc false
   def atomic_write(abs, content) do
     tmp = abs <> ".kit-#{System.unique_integer([:positive])}.tmp"
-    mode = case File.stat(abs) do
-      {:ok, %File.Stat{mode: mode}} -> mode
-      _ -> nil
-    end
+
+    mode =
+      case File.stat(abs) do
+        {:ok, %File.Stat{mode: mode}} -> mode
+        _ -> nil
+      end
 
     with :ok <- File.write(tmp, content),
          :ok <- if(mode, do: File.chmod(tmp, Bitwise.band(mode, 0o7777)), else: :ok),
@@ -230,7 +232,10 @@ defmodule AshAgentTools.Kit.Edit do
   # The first and last line (1-based, in the new text) that differ.
   defp changed_range(a, b) do
     prefix = common_prefix(a, b, 0)
-    suffix = common_prefix(Enum.reverse(Enum.drop(a, prefix)), Enum.reverse(Enum.drop(b, prefix)), 0)
+
+    suffix =
+      common_prefix(Enum.reverse(Enum.drop(a, prefix)), Enum.reverse(Enum.drop(b, prefix)), 0)
+
     first = prefix + 1
     last = max(length(b) - suffix, first)
     {first, last}
@@ -290,7 +295,8 @@ defmodule AshAgentTools.Kit.Edit do
     lines = ["--- a/#{rel}", "+++ b/#{rel}" | body]
 
     if length(lines) > @diff_lines,
-      do: Enum.join(Enum.take(lines, @diff_lines), "\n") <> "\n… [diff cut at #{@diff_lines} lines]",
+      do:
+        Enum.join(Enum.take(lines, @diff_lines), "\n") <> "\n… [diff cut at #{@diff_lines} lines]",
       else: Enum.join(lines, "\n")
   end
 end

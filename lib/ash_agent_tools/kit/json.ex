@@ -37,7 +37,8 @@ defmodule AshAgentTools.Kit.Json do
     end
   end
 
-  def edit(_root, _path, _ops, _opts), do: {:error, {:no_operations, "give a non-empty list of operations"}}
+  def edit(_root, _path, _ops, _opts),
+    do: {:error, {:no_operations, "give a non-empty list of operations"}}
 
   defp decode(text) do
     case Jason.decode(text, objects: :ordered_objects) do
@@ -124,13 +125,18 @@ defmodule AshAgentTools.Kit.Json do
   defp set(list, [index | rest], value) when is_list(list) do
     with {:ok, i} <- index(index, length(list)) do
       case rest do
-        [] -> {:ok, List.replace_at(list, i, value)}
-        _ -> with {:ok, child} <- set(Enum.at(list, i), rest, value), do: {:ok, List.replace_at(list, i, child)}
+        [] ->
+          {:ok, List.replace_at(list, i, value)}
+
+        _ ->
+          with {:ok, child} <- set(Enum.at(list, i), rest, value),
+               do: {:ok, List.replace_at(list, i, child)}
       end
     end
   end
 
-  defp set(_scalar, [token | _], _value), do: {:error, "cannot descend into a scalar at #{inspect(token)}"}
+  defp set(_scalar, [token | _], _value),
+    do: {:error, "cannot descend into a scalar at #{inspect(token)}"}
 
   defp delete(_doc, []), do: {:error, "cannot delete the whole document"}
 
@@ -161,7 +167,8 @@ defmodule AshAgentTools.Kit.Json do
          do: {:ok, List.replace_at(list, i, child)}
   end
 
-  defp delete(_scalar, [token | _]), do: {:error, "cannot descend into a scalar at #{inspect(token)}"}
+  defp delete(_scalar, [token | _]),
+    do: {:error, "cannot descend into a scalar at #{inspect(token)}"}
 
   defp index(token, size) do
     case Integer.parse(token) do
@@ -175,7 +182,9 @@ defmodule AshAgentTools.Kit.Json do
   defp ordered(%OrderedObject{} = obj), do: obj
 
   defp ordered(map) when is_map(map) do
-    %OrderedObject{values: map |> Enum.map(fn {k, v} -> {to_string(k), ordered(v)} end) |> Enum.sort()}
+    %OrderedObject{
+      values: map |> Enum.map(fn {k, v} -> {to_string(k), ordered(v)} end) |> Enum.sort()
+    }
   end
 
   defp ordered(list) when is_list(list), do: Enum.map(list, &ordered/1)

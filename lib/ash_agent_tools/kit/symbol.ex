@@ -84,8 +84,11 @@ defmodule AshAgentTools.Kit.Symbol do
         end
 
       case result do
-        {:ok, %{start_line: s} = found} -> {:ok, Map.put(found, :indent, indent_at(lines, found[:line] || s))}
-        :error -> {:error, {:symbol_not_found, symbol, suggestions(units, symbol)}}
+        {:ok, %{start_line: s} = found} ->
+          {:ok, Map.put(found, :indent, indent_at(lines, found[:line] || s))}
+
+        :error ->
+          {:error, {:symbol_not_found, symbol, suggestions(units, symbol)}}
       end
     end
   end
@@ -103,8 +106,12 @@ defmodule AshAgentTools.Kit.Symbol do
 
   defp unit(units, symbol) do
     case Enum.find(units, &(&1.kind in @editable and &1.name_path == symbol)) do
-      nil -> :error
-      u -> {:ok, %{kind: u.kind, start_line: u.span.start_line, end_line: u.span.end_line, line: u.line}}
+      nil ->
+        :error
+
+      u ->
+        {:ok,
+         %{kind: u.kind, start_line: u.span.start_line, end_line: u.span.end_line, line: u.line}}
     end
   end
 
@@ -139,7 +146,10 @@ defmodule AshAgentTools.Kit.Symbol do
     with {:ok, mod} <- unit_of_kind(units, module, :module) do
       nested =
         units
-        |> Enum.filter(&(&1.kind == :module and &1.name_path != module and String.starts_with?(&1.name_path, module <> ".")))
+        |> Enum.filter(
+          &(&1.kind == :module and &1.name_path != module and
+              String.starts_with?(&1.name_path, module <> "."))
+        )
         |> Enum.map(&{&1.span.start_line, &1.span.end_line})
 
       source
@@ -252,10 +262,14 @@ defmodule AshAgentTools.Kit.Symbol do
   defp mode(m) when is_atom(m), do: m
   defp mode(m) when is_binary(m), do: Enum.find(@modes, :invalid, &(Atom.to_string(&1) == m))
 
-  defp valid_mode(:invalid, _), do: {:error, {:bad_mode, "mode is one of #{Enum.join(@modes, ", ")}"}}
+  defp valid_mode(:invalid, _),
+    do: {:error, {:bad_mode, "mode is one of #{Enum.join(@modes, ", ")}"}}
+
   defp valid_mode(:delete, _), do: :ok
   defp valid_mode(_mode, text) when is_binary(text) and text != "", do: :ok
-  defp valid_mode(_mode, _), do: {:error, {:missing_source, "new source text is required unless mode is delete"}}
+
+  defp valid_mode(_mode, _),
+    do: {:error, {:missing_source, "new source text is required unless mode is delete"}}
 
   defp parses(text) do
     case Sourceror.parse_string(text) do
@@ -264,7 +278,8 @@ defmodule AshAgentTools.Kit.Symbol do
 
       {:error, {meta, message, token}} when is_list(meta) ->
         {:error,
-         {:syntax_error, "line #{meta[:line]}: #{text_of(message)}#{text_of(token)}; nothing was written"}}
+         {:syntax_error,
+          "line #{meta[:line]}: #{text_of(message)}#{text_of(token)}; nothing was written"}}
 
       {:error, other} ->
         {:error, {:syntax_error, "#{inspect(other)}; nothing was written"}}

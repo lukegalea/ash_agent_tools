@@ -185,7 +185,10 @@ defmodule AshAgentTools.Kit.Markdown do
           Enum.reject(old_headings, &in_subtree?(&1, target, last_old))
 
         m when m in [:replace] ->
-          Enum.reject(old_headings, &(in_subtree?(&1, target, last_old) and &1.index != target.index))
+          Enum.reject(
+            old_headings,
+            &(in_subtree?(&1, target, last_old) and &1.index != target.index)
+          )
 
         _ ->
           old_headings
@@ -225,10 +228,14 @@ defmodule AshAgentTools.Kit.Markdown do
   defp mode(m) when is_atom(m), do: m
   defp mode(m) when is_binary(m), do: Enum.find(@modes, :invalid, &(Atom.to_string(&1) == m))
 
-  defp valid_mode(:invalid, _), do: {:error, {:bad_mode, "mode is one of #{Enum.join(@modes, ", ")}"}}
+  defp valid_mode(:invalid, _),
+    do: {:error, {:bad_mode, "mode is one of #{Enum.join(@modes, ", ")}"}}
+
   defp valid_mode(:delete, _), do: :ok
   defp valid_mode(_mode, text) when is_binary(text) and text != "", do: :ok
-  defp valid_mode(_mode, _), do: {:error, {:missing_content, "content is required unless mode is delete"}}
+
+  defp valid_mode(_mode, _),
+    do: {:error, {:missing_content, "content is required unless mode is delete"}}
 
   defp read(abs, path) do
     case File.read(abs) do

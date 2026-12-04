@@ -54,7 +54,8 @@ defmodule AshAgentTools.KitStructuredEditTest do
       assert {:ok, %{kind: :attribute, start_line: 4, indent: "  "}} =
                Symbol.locate(@source, "lib/ops.ex", "Demo.Ops@timeout")
 
-      assert {:ok, %{start_line: 16}} = Symbol.locate(@source, "lib/ops.ex", "Demo.Ops.Inner@timeout")
+      assert {:ok, %{start_line: 16}} =
+               Symbol.locate(@source, "lib/ops.ex", "Demo.Ops.Inner@timeout")
     end
 
     test "an unknown symbol suggests near names" do
@@ -79,7 +80,14 @@ defmodule AshAgentTools.KitStructuredEditTest do
     end
 
     test "replaces a @doc and deletes a function", %{root: root} do
-      assert {:ok, _} = Symbol.edit(root, "lib/ops.ex", "Demo.Ops.list_files/2@doc", ~s(@doc "Lists them."))
+      assert {:ok, _} =
+               Symbol.edit(
+                 root,
+                 "lib/ops.ex",
+                 "Demo.Ops.list_files/2@doc",
+                 ~s(@doc "Lists them.")
+               )
+
       assert read(root, "lib/ops.ex") =~ ~s(  @doc "Lists them."\n  def list_files)
 
       assert {:ok, _} = Symbol.edit(root, "lib/ops.ex", "Demo.Ops.size/1", nil, mode: "delete")
@@ -133,7 +141,12 @@ defmodule AshAgentTools.KitStructuredEditTest do
     @tag timeout: 180_000
     test "formats the file, and reverts an edit that breaks compilation", %{root: root} do
       assert {:ok, report} =
-               Symbol.edit(root, "lib/ops.ex", "Demo.Ops.size/1", "def size(list),do:   length( list )")
+               Symbol.edit(
+                 root,
+                 "lib/ops.ex",
+                 "Demo.Ops.size/1",
+                 "def size(list),do:   length( list )"
+               )
 
       assert report.format == :formatted
       # `ok` is false: the unused @timeout is a new warning in a touched file
@@ -143,7 +156,12 @@ defmodule AshAgentTools.KitStructuredEditTest do
       good = read(root, "lib/ops.ex")
 
       assert {:error, {:compile_errors, [error | _]}} =
-               Symbol.edit(root, "lib/ops.ex", "Demo.Ops.size/1", "def size(list), do: undefined_var + list")
+               Symbol.edit(
+                 root,
+                 "lib/ops.ex",
+                 "Demo.Ops.size/1",
+                 "def size(list), do: undefined_var + list"
+               )
 
       assert error.file == "lib/ops.ex"
       assert read(root, "lib/ops.ex") == good
@@ -187,9 +205,14 @@ defmodule AshAgentTools.KitStructuredEditTest do
     end
 
     test "append, prepend and a unique title", %{root: root} do
-      assert {:ok, _} = Markdown.edit_section(root, "GUIDE.md", "Postgres", "Then migrate.", mode: :append)
+      assert {:ok, _} =
+               Markdown.edit_section(root, "GUIDE.md", "Postgres", "Then migrate.", mode: :append)
+
       assert read(root, "GUIDE.md") =~ "Run pg.\n\nThen migrate.\n\n## Usage"
-      assert {:ok, _} = Markdown.edit_section(root, "GUIDE.md", "Usage", "First:", mode: "prepend")
+
+      assert {:ok, _} =
+               Markdown.edit_section(root, "GUIDE.md", "Usage", "First:", mode: "prepend")
+
       assert read(root, "GUIDE.md") =~ "## Usage\n\nFirst:\n\nUse it."
     end
 
@@ -202,7 +225,9 @@ defmodule AshAgentTools.KitStructuredEditTest do
       text = read(root, "GUIDE.md")
       assert text =~ "Run pg.\n\n## Deploy\n\nShip it.\n\n## Usage"
 
-      assert {:ok, _} = Markdown.edit_section(root, "GUIDE.md", "Guide > Setup", nil, mode: :delete)
+      assert {:ok, _} =
+               Markdown.edit_section(root, "GUIDE.md", "Guide > Setup", nil, mode: :delete)
+
       text = read(root, "GUIDE.md")
       refute text =~ "Setup"
       refute text =~ "Postgres"
@@ -218,17 +243,25 @@ defmodule AshAgentTools.KitStructuredEditTest do
     end
 
     test "unknown and ambiguous sections", %{root: root} do
-      assert {:error, {:section_not_found, "Nope", paths}} = Markdown.edit_section(root, "GUIDE.md", "Nope", "x")
+      assert {:error, {:section_not_found, "Nope", paths}} =
+               Markdown.edit_section(root, "GUIDE.md", "Nope", "x")
+
       assert "Guide > Setup > Postgres" in paths
       File.write!(Path.join(root, "two.md"), "# A\n\n## X\n\n# B\n\n## X\n")
-      assert {:error, {:ambiguous_section, "X", ["A > X", "B > X"]}} = Markdown.edit_section(root, "two.md", "X", "y")
+
+      assert {:error, {:ambiguous_section, "X", ["A > X", "B > X"]}} =
+               Markdown.edit_section(root, "two.md", "X", "y")
+
       assert {:ok, _} = Markdown.edit_section(root, "two.md", "B > X", "y")
     end
   end
 
   describe "json pointer edits" do
     setup %{root: root} do
-      File.write!(Path.join(root, "conf.json"), ~s({\n    "name": "x",\n    "list": [1, 2],\n    "nested": {"a": 1}\n}\n))
+      File.write!(
+        Path.join(root, "conf.json"),
+        ~s({\n    "name": "x",\n    "list": [1, 2],\n    "nested": {"a": 1}\n}\n)
+      )
 
       File.write!(
         Path.join(root, "schema.json"),
@@ -252,7 +285,11 @@ defmodule AshAgentTools.KitStructuredEditTest do
       assert text =~ ~s(\n    "name": "x",\n)
       assert String.ends_with?(text, "}\n")
 
-      assert %{"list" => [2, 3], "nested" => %{"a" => 1, "b" => %{"y" => 2, "z" => 1}}, "a/b" => true} =
+      assert %{
+               "list" => [2, 3],
+               "nested" => %{"a" => 1, "b" => %{"y" => 2, "z" => 1}},
+               "a/b" => true
+             } =
                Jason.decode!(text)
 
       assert [{"name", _}, {"list", _}, {"nested", _}, {"a/b", _}] =
@@ -275,14 +312,17 @@ defmodule AshAgentTools.KitStructuredEditTest do
       before = read(root, "conf.json")
 
       assert {:error, {:schema_violation, _}} =
-               Json.edit(root, "conf.json", [%{"op" => "delete", "pointer" => "/name"}], schema: "schema.json")
+               Json.edit(root, "conf.json", [%{"op" => "delete", "pointer" => "/name"}],
+                 schema: "schema.json"
+               )
 
       assert read(root, "conf.json") == before
 
       assert {:ok, _} =
-               Json.edit(root, "conf.json", [%{"op" => "set", "pointer" => "/name", "value" => "z"}],
-                 schema: "schema.json"
-               )
+               Json.edit(
+                 root,
+                 "conf.json",
+                 [%{"op" => "set", "pointer" => "/name", "value" => "z"}], schema: "schema.json")
     end
   end
 
@@ -295,7 +335,9 @@ defmodule AshAgentTools.KitStructuredEditTest do
       end
       """)
 
-      assert {:ok, preview} = Rewrite.rewrite(root, "IO.inspect(expr, _)", "dbg(expr)", paths: ["lib/**/*.ex"])
+      assert {:ok, preview} =
+               Rewrite.rewrite(root, "IO.inspect(expr, _)", "dbg(expr)", paths: ["lib/**/*.ex"])
+
       assert preview.dry_run
       assert preview.matches == 2
       assert [%{path: "lib/dbg.ex", matches: 2}] = preview.files
@@ -304,7 +346,10 @@ defmodule AshAgentTools.KitStructuredEditTest do
       assert read(root, "lib/dbg.ex") =~ "IO.inspect"
 
       assert {:ok, applied} =
-               Rewrite.rewrite(root, "IO.inspect(expr, _)", "dbg(expr)", paths: ["lib/dbg.ex"], dry_run: false)
+               Rewrite.rewrite(root, "IO.inspect(expr, _)", "dbg(expr)",
+                 paths: ["lib/dbg.ex"],
+                 dry_run: false
+               )
 
       refute applied.dry_run
       refute read(root, "lib/dbg.ex") =~ "IO.inspect"
