@@ -117,7 +117,7 @@ defmodule AshAgentTools.Laws do
   # A reviewed compile-time atom carries this marker, with a reason of three
   # words or more, on the atom's line or on a comment-only line directly above
   # it (where `mix format` puts a trailing comment). Only detectors with
-  # `markable?: true` (law #10's interpolated atoms and keys) accept it; the
+  # `markable?: true` (law #10's interpolated atoms, keys and sigils) accept it; the
   # String.to_atom family never does. A line that names law-10 in a comment
   # but does not match the full marker stays a hit, with a hint that asks for
   # the reason.
@@ -155,6 +155,13 @@ defmodule AshAgentTools.Laws do
   #                 diff mode, over each run of added lines.
   #   * `:custom` — a project's own `check.(source, meta)` function (project
   #                 laws only); returns the lines it objects to
+  #   * `:span`   — a `scan.(lines)` that returns `{first, last}` 0-based line
+  #                 index pairs for a construct that may span lines
+  #                 (`AshAgentTools.Laws.Sigils`); the hit is reported on the
+  #                 first line, with `exclude` and `markable?` as for `:line`.
+  #                 In diff mode it scans each hunk's new side (context and
+  #                 added lines) and reports a span that has an added line.
+  #                 Core laws only.
   #
   # This is a grep-tier judge, not a parser: block scans count `do`/`end`
   # tokens and treat keyword `do:` as inert. The tiers carry that honesty.
@@ -512,6 +519,20 @@ defmodule AshAgentTools.Laws do
             "an interpolated quoted key builds an atom from a runtime value and exhausts " <>
               "the atom table — keep the key a string (\"k\" => v), or use " <>
               "String.to_existing_atom/1 or a fixed allow-list"
+        },
+        # An interpolated `~w(...)a`: the lowercase word-list sigil
+        # interpolates and its `a` modifier makes each word an atom. Any delimiter, heredocs
+        # included, and a sigil may span lines; the hit is its opening line.
+        %{
+          kind: :span,
+          tier: :definite,
+          scan: &AshAgentTools.Laws.Sigils.atom_word_lists/1,
+          markable?: true,
+          exclude: @test_paths,
+          hint:
+            "an interpolated ~w(...)a sigil builds atoms from runtime values and exhausts " <>
+              "the atom table — drop the `a` modifier and keep strings, or use " <>
+              "String.to_existing_atom/1 or a fixed allow-list"
         }
       ]
     },
@@ -798,15 +819,16 @@ defmodule AshAgentTools.Laws do
   own line. A line above counts only when it holds nothing but a comment
   (optional whitespace, then `#`) and sits right above the hit: a blank line,
   a code line or another comment in between breaks it, and a trailing marker
-  on a code line covers that line only. Only an interpolated quoted atom or
-  key can be marked; `String.to_atom/1` and its relatives cannot. The marker
-  is read from the raw lines, so it works with `:ignore_comments` and
-  `:diff?`. In a diff the line above is the nearest context (` `) or added
-  (`+`) line in the same hunk, removed lines skipped; a hit on a hunk's first
-  line (as `git diff -U0` produces) has no line above in the diff, so only a
+  on a code line covers that line only. Only an interpolated quoted atom,
+  key or `~w(...)a` sigil can be marked (a sigil on the line it opens on);
+  `String.to_atom/1` and its relatives cannot. The marker is read from the
+  raw lines, so it works with `:ignore_comments` and `:diff?`. In a diff the
+  line above is the nearest context (` `) or added (`+`) line in the same
+  hunk, removed lines skipped; a hit on a hunk's first line (as
+  `git diff -U0` produces) has no line above in the diff, so only a
   same-line marker counts there. A malformed marker, on either line, leaves
   the hit in `violations` with a hint that asks for the reason. Marked hits
-  are not in `counts`. Those two detectors also skip any path with a `test/`
+  are not in `counts`. Those detectors also skip any path with a `test/`
   directory in it (`test/...`, `apps/a/test/...`); a snippet has no path and
   is never skipped.
 
@@ -855,6 +877,12 @@ defmodule AshAgentTools.Laws do
            laws_for,
            file_for
          ) ++
+           span_violations(
+             diff_segments(lines),
+             %{raw_lines: raw_lines, diff?: true},
+             laws_for,
+             file_for
+           ) ++
            custom_violations(source, selected, meta)}
       else
         applicable = Enum.filter(selected, &applies?(&1, path))
@@ -868,6 +896,12 @@ defmodule AshAgentTools.Laws do
            fn _no -> applicable end,
            fn _no -> path end
          ) ++
+           span_violations(
+             [Enum.map(indexed, fn {line, no} -> {line, no, true} end)],
+             %{raw_lines: raw_lines, diff?: false},
+             fn _no -> applicable end,
+             fn _no -> path end
+           ) ++
            mount_violations(lines, applicable, path) ++
            window_violations(lines, applicable, path) ++
            file_violations(source, lines, applicable, path) ++
@@ -916,6 +950,45 @@ defmodule AshAgentTools.Laws do
       line_hit(law, det, no, line, raw, file_for.(no))
     end
   end
+
+  # `:span` detectors scan segments of `{line, no, added?}` triples: the whole
+  # file as one segment, or in diff mode each hunk's new side (a hunk belongs
+  # to one file). A span is reported on its first line, and in a diff only
+  # when one of its lines was added.
+  defp span_violations(segments, raw, laws_for, file_for) do
+    for [{_, first_no, _} | _] = segment <- segments,
+        # a generator, not `file = ...`: a nil path would read as a false filter
+        file <- [file_for.(first_no)],
+        law <- laws_for.(first_no),
+        det <- law.detectors,
+        det.kind == :span,
+        detector_applies?(det, file),
+        {first, last} <- det.scan.(Enum.map(segment, &elem(&1, 0))),
+        Enum.any?(Enum.slice(segment, first..last//1), &elem(&1, 2)),
+        {line, no, _added?} <- [Enum.at(segment, first)] do
+      line_hit(law, det, no, line, raw, file)
+    end
+  end
+
+  # The new side of each hunk of a unified diff, as `{line, no, added?}` with
+  # the prefix stripped: context (` `, or an empty line) and added (`+`)
+  # lines. Removed lines (`-`) and `\ No newline` notes are not in the new
+  # file and are stepped over; any other line (a hunk or file header) ends
+  # the segment.
+  defp diff_segments(lines) do
+    lines
+    |> Enum.with_index(1)
+    |> Enum.chunk_while([], &diff_segment_step/2, fn acc -> {:cont, Enum.reverse(acc), []} end)
+    |> Enum.reject(&(&1 == []))
+  end
+
+  defp diff_segment_step({"+++" <> _, _no}, acc), do: {:cont, Enum.reverse(acc), []}
+  defp diff_segment_step({"+" <> rest, no}, acc), do: {:cont, [{rest, no, true} | acc]}
+  defp diff_segment_step({" " <> rest, no}, acc), do: {:cont, [{rest, no, false} | acc]}
+  defp diff_segment_step({"", no}, acc), do: {:cont, [{"", no, false} | acc]}
+  defp diff_segment_step({"-" <> _, _no}, acc), do: {:cont, acc}
+  defp diff_segment_step({"\\" <> _, _no}, acc), do: {:cont, acc}
+  defp diff_segment_step(_header, acc), do: {:cont, Enum.reverse(acc), []}
 
   # A markable hit whose line, or the comment-only line directly above it,
   # carries the full compile-time marker is reported under `marked`, not as a

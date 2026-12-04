@@ -101,3 +101,15 @@ Elixir caller gets back.
   `String.to_atom` family still fires in tests.
 - Every judge report carries `marked`, a list that is empty unless a line is
   marked.
+- Law #10 catches the word-list sigil `~w(... #{x} ...)a` as a `definite`
+  hit: the lowercase `~w` interpolates and the `a` modifier makes each word
+  an atom. Every delimiter counts (`()`, `[]`, `{}`, `<>`, `||`, `//`,
+  `""`, `''` and the `~w"""` / `~w'''` heredocs), and a sigil may span
+  lines; the hit is reported on the line the sigil opens on, where the
+  compile-time marker goes. `~W(...)a` (no interpolation), `~w(foo bar)a`,
+  an escaped `\#{` and other modifiers are not hits. It skips `test/`
+  paths like the other interpolated-atom detectors. In `--diff` mode the
+  sigil is read from the hunk's new side (context and added lines) and
+  reported when one of its lines was added; a sigil cut off by the hunk
+  edge, as with `git diff -U0` when its first line is unchanged, is not
+  seen. A project that bumps this version may see new #10 hits.

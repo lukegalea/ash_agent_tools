@@ -151,8 +151,12 @@ end
   built by interpolation: a quoted atom (`:"prefix_#{x}"`, `:'#{x}'`) is
   `definite`, and a quoted keyword or map key (`["#{x}": 1]`,
   `%{"#{x}": v}`) is `likely`, because a JSON or YAML template in a
-  heredoc has the same shape. Quoted atoms with no interpolation
-  (`:"foo-bar"`) and interpolation in strings and sigils are not hits.
+  heredoc has the same shape. The word-list sigil `~w(... #{x} ...)a` is
+  `definite` too: lowercase `~w` interpolates and `a` makes each word an
+  atom. Any delimiter counts and the sigil may span lines; the hit is the
+  line it opens on. Quoted atoms with no interpolation (`:"foo-bar"`),
+  `~W(...)a`, `~w(foo bar)a` and interpolation in other strings and
+  sigils are not hits.
   Do not baseline a #10 hit: fix the code. A conversion that is safe today
   becomes a denial of service once a caller passes it input.
 
@@ -179,12 +183,12 @@ end
   and `--diff`. In a diff the line above is the nearest context or added
   line in the same hunk; a hit on a hunk's first line (as `git diff -U0`
   produces) has none, so only a same-line marker counts there. The marker
-  covers interpolated atoms and keys only: `String.to_atom/1`,
+  covers interpolated atoms, keys and `~w(...)a` sigils only: `String.to_atom/1`,
   `List.to_atom/1`, `:erlang.list_to_atom/1` and
   `:erlang.binary_to_atom/2` cannot be marked.
 
   Files with a `test/` directory in their path (`test/...`,
-  `apps/a/test/...`, `test/support/...`) may interpolate atoms: those two
+  `apps/a/test/...`, `test/support/...`) may interpolate atoms: those
   detectors skip them. In `--diff` mode the path is the hunk's `+++` path;
   a `--code` snippet has no path and is judged in full. `String.to_atom` and
   its relatives still fire in tests.
