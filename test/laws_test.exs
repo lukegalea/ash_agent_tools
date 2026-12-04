@@ -56,6 +56,7 @@ defmodule AshAgentTools.LawsTest do
           :window -> assert is_struct(det.pattern, Regex) and is_integer(det.window)
           :file -> assert is_list(det.all) and is_list(det.none)
           :ast -> assert is_function(det.check, 2)
+          :span -> assert is_function(det.scan, 1)
         end
       end
     end
@@ -305,6 +306,182 @@ defmodule AshAgentTools.LawsTest do
 
       assert run.(["--diff"]) == [{5, "definite"}, {6, "definite"}, {6, "likely"}]
       assert run.(["--diff", "--ignore-comments"]) == [{6, "definite"}]
+    end
+  end
+
+  describe "judge/2 — #10 interpolated ~w(...)a sigils" do
+    defp sigil_10(source, opts \\ []) do
+      Laws.judge(source, Keyword.merge([laws: ["10"], min_tier: :review], opts))
+    end
+
+    test "an interpolated ~w sigil with the a modifier is a definite #10, for every delimiter" do
+      sources = [
+        ~S"names = ~w(a #{x} b)a",
+        ~S"names = ~w[a #{x} b]a",
+        ~S"names = ~w{a #{x} b}a",
+        ~S"names = ~w<a #{x} b>a",
+        ~S"names = ~w|a #{x} b|a",
+        ~S"names = ~w/a #{x} b/a",
+        ~S|names = ~w"a #{x} b"a|,
+        ~S|names = ~w'a #{x} b'a|,
+        ~S"names = ~w(#{prefix}_one #{prefix}_two)a",
+        ~S"names = ~w(a #{f(x)} b)a",
+        ~S"names = ~w{#{%{k: x}.k}}a",
+        ~S|names = ~w[#{Map.get(m, "]")}]a|,
+        ~S"names = ~w(a\) #{x})a",
+        ~S"fun(~w(#{x})a, other)"
+      ]
+
+      for source <- sources do
+        assert [violation] = sigil_10(source).violations, "expected a #10 hit in #{source}"
+        assert %{tier: :definite, category: :security, line: 1} = violation
+        assert violation.hint =~ "~w(...)a"
+        assert violation.hint =~ "String.to_existing_atom/1"
+      end
+    end
+
+    test "a multi-line or heredoc sigil is reported on the line it opens on" do
+      paren = ~S"""
+      x = 1
+      names = ~w(
+        alpha
+        #{prefix}_beta
+      )a
+      """
+
+      dq_heredoc = ~S'''
+      names = ~w"""
+      alpha
+      #{prefix}_beta
+      """a
+      '''
+
+      sq_heredoc = ~S"""
+      x = 1
+      names = ~w'''
+        #{prefix}_beta
+        '''a
+      """
+
+      assert [%{line: 2, text: "names = ~w("}] = sigil_10(paren).violations
+      assert [%{line: 1}] = sigil_10(dq_heredoc).violations
+      assert [%{line: 2}] = sigil_10(sq_heredoc).violations
+    end
+
+    test "~W, a ~w sigil without interpolation, and other modifiers are clean" do
+      sources = [
+        ~S"names = ~W(a #{x} b)a",
+        ~S"names = ~w(foo bar)a",
+        ~S"names = ~w(a #{x} b)",
+        ~S"names = ~w(a #{x} b)s",
+        ~S"names = ~w(a #{x} b)c",
+        ~S"names = ~w(a \#{x} b)a",
+        ~S|names = ~w(foo bar)a ++ ["#{x}"]|,
+        ~S"s = ~s(#{x})",
+        ~S"names = ~w(#{x})abc"
+      ]
+
+      for source <- sources do
+        assert sigil_10(source).violations == [], "expected no #10 hit in #{source}"
+      end
+
+      multi = ~S"""
+      names = ~w(
+        alpha
+        beta
+      )a
+      other = ~w(#{x})
+      """
+
+      assert sigil_10(multi).violations == []
+    end
+
+    test "a marked compile-time sigil is not a hit, and is listed under marked" do
+      source = ~S"""
+      # law-10: compile-time — the prefix is a module attribute
+      @names ~w(#{@prefix}_one #{@prefix}_two)a
+
+      @more ~w(#{@prefix}_three)a # law-10: compile-time — the prefix is a module attribute
+      """
+
+      report = sigil_10(source)
+      assert report.violations == []
+
+      assert [
+               %{line: 2, tier: :definite, reason: "the prefix is a module attribute"},
+               %{line: 4, tier: :definite}
+             ] = report.marked
+
+      short = ~S"""
+      # law-10: compile-time — fixed
+      @names ~w(#{@prefix}_one)a
+      """
+
+      assert [%{line: 2, hint: hint}] = sigil_10(short).violations
+      assert hint =~ "reason"
+    end
+
+    test "files under a test/ path are exempt" do
+      source = ~S"names = ~w(#{x})a"
+
+      assert sigil_10(source, file: "test/x_test.exs").violations == []
+      assert sigil_10(source, file: "apps/a/test/support/x.ex").violations == []
+      assert [%{file: "lib/x.ex"}] = sigil_10(source, file: "lib/x.ex").violations
+    end
+
+    test "in diff mode a sigil is judged on the hunk's new side when one of its lines was added" do
+      diff = ~S"""
+      diff --git a/lib/x.ex b/lib/x.ex
+      --- a/lib/x.ex
+      +++ b/lib/x.ex
+      @@ -1,6 +1,8 @@
+      -old = ~w(#{removed})a
+       names = ~w(
+         alpha
+      +  #{prefix}_beta
+       )a
+       same = ~w(#{unchanged})a
+      +added = ~w[#{x}]a
+      +clean = ~w(#{x})
+      diff --git a/test/x_test.exs b/test/x_test.exs
+      --- a/test/x_test.exs
+      +++ b/test/x_test.exs
+      @@ -1,1 +1,1 @@
+      +names = ~w(#{x})a
+      """
+
+      assert [
+               %{line: 6, text: "names = ~w(", file: "lib/x.ex"},
+               %{line: 11, file: "lib/x.ex"}
+             ] = sigil_10(diff, diff?: true).violations
+    end
+
+    test "mix ash_agent.laws --diff reports an added sigil and honours a marker above it" do
+      diff = ~S"""
+      diff --git a/lib/x.ex b/lib/x.ex
+      --- a/lib/x.ex
+      +++ b/lib/x.ex
+      @@ -1,1 +1,4 @@
+      +names = ~w(#{x})a
+      +# law-10: compile-time — the prefix is a module attribute
+      +@names ~w(#{@prefix}_one)a
+      +clean = ~W(#{x})a
+      """
+
+      path =
+        Path.join(System.tmp_dir!(), "law10-sigil-#{System.unique_integer([:positive])}.diff")
+
+      File.write!(path, diff)
+      on_exit(fn -> File.rm(path) end)
+
+      out =
+        ExUnit.CaptureIO.capture_io(fn ->
+          Mix.Tasks.AshAgent.Laws.run([path, "--law", "10", "--diff"])
+        end)
+        |> Jason.decode!()
+
+      assert [%{"line" => 5, "tier" => "definite"}] = out["violations"]
+      assert [%{"line" => 7}] = out["marked"]
     end
   end
 

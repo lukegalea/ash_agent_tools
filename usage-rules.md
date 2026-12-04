@@ -695,7 +695,9 @@ means.
 Read hits honestly: a hit means the *pattern* matched, and the tier is the
 pattern's certainty — judge context. #10 also covers atoms
 built by interpolation: `:"prefix_#{x}"` and `:'#{x}'` (`definite`), and
-quoted keyword or map keys such as `["#{x}": 1]` (`likely`). A #10 hit is
+quoted keyword or map keys such as `["#{x}": 1]` (`likely`), and the
+word-list sigil `~w(... #{x} ...)a` with any delimiter, on one line or
+several (`definite`, reported on the line it opens on). A #10 hit is
 never baselined: rewrite the code to keep the value a string, or use
 `String.to_existing_atom/1` or a fixed allow-list. This repository's
 `scripts/iron-laws.sh` fails when its baseline lists one.
@@ -723,7 +725,7 @@ in the same hunk (removed lines are skipped); a hit on the first line of a
 hunk has no line above in the diff, so only a marker on its own line counts
 there, which happens with `git diff -U0`.
 It covers the interpolated-atom detectors only: the `String.to_atom` family
-cannot be marked. Those two detectors also skip files with a `test/`
+cannot be marked. Those detectors also skip files with a `test/`
 directory in their path (in a diff, the hunk's `+++` path); a snippet has no
 path and is judged in full.
 
