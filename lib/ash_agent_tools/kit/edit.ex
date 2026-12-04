@@ -166,10 +166,11 @@ defmodule AshAgentTools.Kit.Edit do
     end
   end
 
-  defp check_digest(_text, nil), do: :ok
-  defp check_digest(_text, ""), do: :ok
+  @doc false
+  def check_digest(_text, nil), do: :ok
+  def check_digest(_text, ""), do: :ok
 
-  defp check_digest(text, expected) do
+  def check_digest(text, expected) do
     current = Kit.digest(text)
 
     if current == expected,
@@ -200,7 +201,10 @@ defmodule AshAgentTools.Kit.Edit do
 
   # --- reporting ---------------------------------------------------------------
 
-  defp report(rel, before, after_text, extra) do
+  @doc false
+  # The change report every kit edit returns: path, new digest, changed line
+  # range, a numbered snippet and a unified diff, merged with `extra`.
+  def report(rel, before, after_text, extra) do
     a = String.split(before, "\n")
     b = String.split(after_text, "\n")
     {first, last} = changed_range(a, b)

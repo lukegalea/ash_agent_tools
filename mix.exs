@@ -70,6 +70,12 @@ defmodule AshAgentTools.MixProject do
       # projects' dependency graphs via igniter.
       {:sourceror, "~> 1.2"},
 
+      # Structured edits (Kit.Rewrite codemods, Kit.Json schema checks).
+      # Optional: without them `rewrite` and the JSON schema check answer
+      # with a structured "add the dep" error.
+      {:ex_ast, "~> 0.16", optional: true},
+      {:jsv, "~> 0.28", optional: true},
+
       # Pure-Elixir SAT solver for the test resources' policies
       # (`explain_forbidden/2`, `can/4`). Hosts using Ash.Policy.Authorizer
       # already ship their own solver (picosat_elixir is the usual pick), and
