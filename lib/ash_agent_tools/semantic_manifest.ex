@@ -34,6 +34,18 @@ defmodule AshAgentTools.SemanticManifest do
       not its evaluation: `bypass`, `description`, `access_type`,
       `condition` and `checks`, each check as its type, module and
       description. A policy group nests its `policies`.
+    * `attribute` (`ash:v0:M#attributes/NAME`): `type`, `constraints`,
+      `allow_nil`, `public`, `writable`, `primary_key`, `sensitive`,
+      `generated`, and `has_default` (whether there is a default, never its
+      value).
+    * `relationship` (`ash:v0:M#relationships/NAME`): `type`, `destination`,
+      `source_attribute`, `destination_attribute`, `through`, `public`,
+      `allow_nil`.
+    * `calculation` (`ash:v0:M#calculations/NAME`): `type`, `constraints`,
+      `calculation` (its expression, or its module), `arguments` (names),
+      `public`.
+    * `aggregate` (`ash:v0:M#aggregates/NAME`): `aggregate_kind`, `relationship_path`,
+      `field`, `filter`, `public`.
     * `a2ui_surface` (`ash:v0:UI#a2ui/SURFACE_ID`): the surface's
       `AshA2ui.Manifest`, with its row actions by id, and `references`: the
       read actions whose records its tables show. Present when ash_a2ui is
@@ -219,7 +231,69 @@ defmodule AshAgentTools.SemanticManifest do
         |> Map.put("id_stability", "ordinal")
       end)
 
-    [resource_symbol | actions ++ policies]
+    [resource_symbol | actions ++ policies ++ field_symbols(resource, name)]
+  end
+
+  # -- fields -----------------------------------------------------------------
+
+  defp field_symbols(resource, name) do
+    Enum.map(Ash.Resource.Info.attributes(resource), &attribute_symbol(name, &1)) ++
+      Enum.map(Ash.Resource.Info.relationships(resource), &relationship_symbol(name, &1)) ++
+      Enum.map(Ash.Resource.Info.calculations(resource), &calculation_symbol(name, &1)) ++
+      Enum.map(Ash.Resource.Info.aggregates(resource), &aggregate_symbol(name, &1))
+  end
+
+  defp attribute_symbol(module_name, attribute) do
+    named(module_name, ["attributes"], Atom.to_string(attribute.name), "attribute", %{
+      "type" => json(attribute.type),
+      "constraints" => json(attribute.constraints),
+      "allow_nil" => attribute.allow_nil?,
+      "public" => attribute.public?,
+      "writable" => attribute.writable?,
+      "primary_key" => attribute.primary_key?,
+      "sensitive" => attribute.sensitive?,
+      "generated" => attribute.generated?,
+      # Whether there is a default, never its value: a default can be a function
+      # or a literal that says nothing about the declaration's shape.
+      "has_default" => not is_nil(attribute.default)
+    })
+  end
+
+  defp relationship_symbol(module_name, relationship) do
+    named(module_name, ["relationships"], Atom.to_string(relationship.name), "relationship", %{
+      "type" => json(relationship.type),
+      "destination" => json(relationship.destination),
+      "source_attribute" => json(relationship.source_attribute),
+      "destination_attribute" => json(relationship.destination_attribute),
+      "through" => json(Map.get(relationship, :through)),
+      "public" => relationship.public?,
+      "allow_nil" => Map.get(relationship, :allow_nil?)
+    })
+  end
+
+  defp calculation_symbol(module_name, calculation) do
+    named(module_name, ["calculations"], Atom.to_string(calculation.name), "calculation", %{
+      "type" => json(calculation.type),
+      "constraints" => json(calculation.constraints),
+      "calculation" => calculation_body(calculation.calculation),
+      "arguments" => Enum.map(calculation.arguments, &json(&1.name)),
+      "public" => calculation.public?
+    })
+  end
+
+  defp calculation_body({Ash.Resource.Calculation.Expression, opts}),
+    do: %{"expr" => inspect(opts[:expr], limit: :infinity, printable_limit: :infinity)}
+
+  defp calculation_body({module, _opts}), do: %{"module" => json(module)}
+
+  defp aggregate_symbol(module_name, aggregate) do
+    named(module_name, ["aggregates"], Atom.to_string(aggregate.name), "aggregate", %{
+      "aggregate_kind" => json(aggregate.kind),
+      "relationship_path" => json(aggregate.relationship_path),
+      "field" => json(aggregate.field),
+      "filter" => inspect(aggregate.filter, limit: :infinity, printable_limit: :infinity),
+      "public" => aggregate.public?
+    })
   end
 
   defp action_body(action) do

@@ -34,6 +34,16 @@ Elixir caller gets back.
 - `AshAgentTools.Search.valid_kinds/0` returns the core kind atoms followed by
   the extension kind strings. The `:kinds` filter still takes either form.
 
+### Semantic manifest
+
+- The manifest names each field of a resource it lists: `attribute`,
+  `relationship`, `calculation` and `aggregate` symbols
+  (`ash:v0:M#attributes/NAME` and so on), so `mix ash_agent.diff` reports a
+  changed constraint, a column made required or a removed calculation. An
+  attribute records whether it has a default (`has_default`), never the
+  default's value. A stored manifest from before this change diffs against a
+  new one with every field symbol added: regenerate stored baselines once.
+
 ### Iron Laws judge
 
 - Law #10 catches atoms built by interpolation. An interpolated quoted atom

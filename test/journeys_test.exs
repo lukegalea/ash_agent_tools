@@ -119,6 +119,44 @@ defmodule AshAgentTools.JourneysTest do
                )
     end
 
+    test "names each field: attributes, relationships, calculations, aggregates" do
+      document = manifest()
+      post = "ash:v0:AshAgentTools.Test.Post"
+
+      assert %{"kind" => "attribute", "type" => "Ash.Type.Integer", "public" => true} =
+               symbol(document, post <> "#attributes/score")
+
+      assert %{"kind" => "relationship", "type" => "belongs_to"} =
+               relationship = symbol(document, post <> "#relationships/author")
+
+      assert relationship["destination"] == "AshAgentTools.Test.Author"
+
+      assert %{"kind" => "calculation", "calculation" => %{"expr" => expr}} =
+               symbol(document, post <> "#calculations/title_length")
+
+      assert expr =~ "title"
+
+      assert %{
+               "kind" => "aggregate",
+               "aggregate_kind" => "count",
+               "relationship_path" => ["comments"]
+             } = symbol(document, post <> "#aggregates/comment_count")
+    end
+
+    test "a field's change is a changed symbol, and a default's value is never recorded" do
+      document = manifest()
+      status = symbol(document, "ash:v0:AshAgentTools.Test.Post#attributes/status")
+      refute Map.has_key?(status, "default")
+      assert status["has_default"] == true
+      id = "ash:v0:AshAgentTools.Test.Post#attributes/title"
+
+      old = Map.new(document["symbols"], &{&1["id"], &1})
+      new = Map.update!(old, id, &Map.put(&1, "constraints", [["max_length", 1]]))
+
+      assert %{changed: [%{id: ^id, changed_fields: [%{field: "constraints"}]}]} =
+               AshAgentTools.Diff.diff_symbols(old, new)
+    end
+
     test "the manifest diffs against itself to no change", %{root: root} do
       path = write!(root, "m.json", manifest())
       report = AshAgentTools.diff_manifest(path, path)
