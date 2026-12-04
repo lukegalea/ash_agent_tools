@@ -21,7 +21,7 @@ defmodule AshAgentTools.Kit.Diagnostics do
   @max_listed 40
   @header ~r/^\s*(warning|error):\s?(.*)$/
   @location ~r/└─\s+(\S+?):(\d+)(?::(\d+))?(?::|\s|$)/
-  @raised ~r/^\*\* \((\w+(?:\.\w+)*Error)\)\s+(\S+?):(\d+)(?::\d+)?:?\s*(.*)$/
+  @raised ~r/^\*\* \((\w+(?:\.\w+)*Error)\)\s+(\S+?\.exs?)(?::(\d+))?(?::\d+)?:\s*(.*)$/
 
   @doc """
   Options: `:project` (the Mix project's directory relative to the root,
@@ -52,35 +52,41 @@ defmodule AshAgentTools.Kit.Diagnostics do
   def parse(output, project \\ ".") do
     lines = String.split(output, ~r/\r?\n/)
 
-    {done, current} =
-      Enum.reduce(lines, {[], nil}, fn line, {done, current} ->
-        cond do
-          match = Regex.run(@header, line) ->
-            [_, severity, message] = match
-            {flush(done, current), %{severity: severity, message: String.trim(message), file: nil, line: nil}}
-
-          match = Regex.run(@raised, String.trim(line)) ->
-            [_, kind, file, n, message] = match
-            d = %{severity: "error", message: String.trim("#{kind}: #{message}"), file: file, line: String.to_integer(n)}
-            {flush(done, current) |> then(&[d | &1]), nil}
-
-          current && current.file == nil && (match = Regex.run(@location, line)) ->
-            [_, file, n | _] = match
-            {done, %{current | file: file, line: String.to_integer(n)}}
-
-          current && current.file == nil && current.message == "" && String.trim(line) != "" ->
-            {done, %{current | message: String.trim(line)}}
-
-          true ->
-            {done, current}
-        end
-      end)
+    {done, current} = Enum.reduce(lines, {[], nil}, &step/2)
 
     done
     |> flush(current)
     |> Enum.reverse()
     |> Enum.map(fn d -> %{d | file: rooted(d.file, project)} end)
     |> Enum.uniq()
+  end
+
+  defp step(line, {done, current}) do
+    header = Regex.run(@header, line)
+    raised = Regex.run(@raised, String.trim(line))
+    located = current && current.file == nil && Regex.run(@location, line)
+
+    cond do
+      header ->
+        [_, severity, message] = header
+        {flush(done, current), %{severity: severity, message: String.trim(message), file: nil, line: nil}}
+
+      raised ->
+        [_, kind, file, n, message] = raised
+        line_no = if n == "", do: nil, else: String.to_integer(n)
+        d = %{severity: "error", message: String.trim("#{kind}: #{message}"), file: file, line: line_no}
+        {[d | flush(done, current)], nil}
+
+      located ->
+        [_, file, n | _] = located
+        {done, %{current | file: file, line: String.to_integer(n)}}
+
+      current && current.file == nil && current.message == "" && String.trim(line) != "" ->
+        {done, %{current | message: String.trim(line)}}
+
+      true ->
+        {done, current}
+    end
   end
 
   defp flush(done, nil), do: done

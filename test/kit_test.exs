@@ -202,6 +202,7 @@ defmodule AshAgentTools.KitTest do
       └─ lib/b.ex:7:5: B.two/0
 
       ** (CompileError) lib/c.ex:2: cannot compile module C
+      ** (CompileError) lib/d.ex: cannot compile module D (errors have been logged)
       """
 
       ds = Diagnostics.parse(out, "harness")
@@ -209,6 +210,7 @@ defmodule AshAgentTools.KitTest do
       assert %{file: "harness/deps/ash_agent_tools/lib/x.ex"} = Enum.at(ds, 1)
       assert %{severity: "error", file: "harness/lib/b.ex", line: 7} = Enum.at(ds, 2)
       assert %{severity: "error", file: "harness/lib/c.ex", line: 2, message: "CompileError: cannot compile module C"} = Enum.at(ds, 3)
+      assert %{severity: "error", file: "harness/lib/d.ex", line: nil} = Enum.at(ds, 4)
     end
   end
 end
