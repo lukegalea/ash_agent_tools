@@ -322,7 +322,9 @@ defmodule AshAgentTools.KitStructuredEditTest do
                Json.edit(
                  root,
                  "conf.json",
-                 [%{"op" => "set", "pointer" => "/name", "value" => "z"}], schema: "schema.json")
+                 [%{"op" => "set", "pointer" => "/name", "value" => "z"}],
+                 schema: "schema.json"
+               )
     end
   end
 
