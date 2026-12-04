@@ -48,9 +48,12 @@ defmodule AshAgentTools.ReferencesTest do
       assert is_list(refs.code_interfaces)
     end
 
-    test "the safe-delete gate still reads the first three groups" do
+    test "the safe-delete gate reads the first three groups and the extension references" do
       refs = Context.references_for(Widget, :attribute, :label)
-      assert AshAgentTools.Edit.Support.references_list(refs) == [%{name: :create, type: :create}]
+      list = AshAgentTools.Edit.Support.references_list(refs)
+
+      assert %{name: :create, type: :create} in list
+      assert Enum.any?(list, &(&1[:kind] == :json_api_field))
     end
   end
 

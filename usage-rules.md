@@ -651,7 +651,11 @@ mechanical, not prompt-level:
 5. **Post-edit gate.** The file is recompiled with diagnostics captured and
    the resource runs a per-action validate canary; a failed gate reverts
    the file and reports the diagnostics. `safe_delete_entity/2` refuses
-   while anything references the entity (`has_references`, with the list).
+   while anything references the entity (`has_references`, with the list),
+   extension declarations included (`references_for/3`'s `extensions`). It
+   also refuses when a declaration that could refer to it could not be read
+   (`references_unknown`, with the `unreadable` list): unknown is never
+   "nothing refers to it".
 6. **Formatter contract.** Region-correct indentation is unconditional;
    the whole file is reformatted only when it was already format-clean.
    Otherwise the report says `format_hint: "run mix format"` and nothing

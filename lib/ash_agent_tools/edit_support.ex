@@ -255,38 +255,59 @@ defmodule AshAgentTools.Edit.Support do
     _ -> nil
   end
 
+  # A delete passes only when every reference source was read and none of
+  # them names the entity. A declaration that could not be read is unknown,
+  # and unknown refuses the delete: it never reads as "nothing refers to it".
   def check_references(:safe_delete_entity, resolved) do
     symbol = resolved.symbol
+    found = Context.references_for(resolved.module.module, symbol.kind, symbol.name)
+    references = references_list(found)
 
-    references =
-      resolved.module.module
-      |> Context.references_for(symbol.kind, symbol.name)
-      |> references_list()
+    case Map.get(found, :unreadable, []) do
+      [] when references == [] ->
+        :ok
 
-    if references == [] do
-      :ok
-    else
-      {:error,
-       %{
-         error: "has_references",
-         message:
-           "refusing to delete #{resolved.name_path}: " <>
-             "#{length(references)} reference(s) depend on it. Update or delete them first.",
-         references: references
-       }}
+      [] ->
+        {:error,
+         %{
+           error: "has_references",
+           message:
+             "refusing to delete #{resolved.name_path}: " <>
+               "#{length(references)} reference(s) depend on it. Update or delete them first.",
+           references: references
+         }}
+
+      unreadable ->
+        {:error,
+         %{
+           error: "references_unknown",
+           message:
+             "refusing to delete #{resolved.name_path}: " <>
+               "#{length(unreadable)} declaration(s) that could refer to it could not be read, " <>
+               "so whether anything depends on it is unknown.",
+           references: references,
+           unreadable: unreadable
+         }}
     end
   end
 
   def check_references(_op, _resolved), do: :ok
 
   # references_for/3 projects the reference groups as a map; the delete
-  # gate only cares about the flat list of referencing things.
-  def references_list(%{
-        actions: actions,
-        code_interfaces: code_interfaces,
-        relationships: relationships
-      }) do
-    List.flatten(List.wrap(actions) ++ List.wrap(code_interfaces) ++ List.wrap(relationships))
+  # gate only cares about the flat list of referencing things, extension
+  # declarations included.
+  def references_list(
+        %{
+          actions: actions,
+          code_interfaces: code_interfaces,
+          relationships: relationships
+        } = groups
+      ) do
+    List.flatten(
+      List.wrap(actions) ++
+        List.wrap(code_interfaces) ++
+        List.wrap(relationships) ++ List.wrap(Map.get(groups, :extensions))
+    )
   end
 
   def references_list(list) when is_list(list), do: list
