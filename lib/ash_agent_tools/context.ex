@@ -326,15 +326,86 @@ defmodule AshAgentTools.Context do
 
   # -- references -------------------------------------------------------------
 
-  @doc false
-  # The reference projection for one symbol, without a position: what the
-  # safe-delete tool checks before it will cut. Attributes report the
-  # actions that accept them and the relationships wired through them;
-  # actions report the code interfaces that call them (domain scan).
+  @doc """
+  Returns what refers to one field or action of a resource, without a
+  position: the answer to "what breaks if this changes".
+
+  `kind` is the symbol's kind (`:attribute`, `:relationship`,
+  `:calculation`, `:aggregate` or `:action`) and `name` its name. The
+  result is a map of reference groups:
+
+    * `actions` — for an attribute, the actions that accept it (via
+      `accept` or a same-named argument), each `%{name, type}`
+    * `relationships` — for an attribute, the relationships using it as
+      source or destination attribute, each `%{name, type, destination}`
+    * `code_interfaces` — for an action, the code interfaces calling it
+      (resource and domain `define`s), as `describe_action/2` reports them
+    * `extensions` — references other Spark extensions declare, for any
+      field kind or an action, each `%{kind, module, name, source}`: the
+      reference kind, the referring module (the resource, a domain or an
+      A2UI surface), the referring entry's name and its source location
+      (`%{file, line}`, `nil` when unknown). The kinds, each present only
+      when its extension is loaded and declared:
+      * `:a2ui_column` — a surface table showing the field (`name` is the
+        table id); `:a2ui_table` — a table reading the action, directly or
+        through a preset; `:a2ui_row_action` — a row action running the
+        action (`name` is the row action id)
+      * `:json_api_route` — a resource or domain route running the action;
+        `:json_api_field` — a `json_api` option naming the field
+        (`name` is the option, such as `:default_fields`)
+      * `:graphql_query`, `:graphql_mutation` — a resource or domain
+        operation running the action; `:graphql_field` — a `graphql`
+        option naming the field
+      * `:ash_ai_tool` — a domain tool running the action, or loading or
+        selecting the field
+      * `:strangler_mapping`, `:strangler_key` — a strangler mapping or key
+        populating the field
+    * `unreadable` — the extension declarations that could not be read,
+      each `%{extension, module, error}` (`module` is `nil` when finding
+      the declaring modules failed). A declaration that raised is listed
+      here rather than skipped, so an empty `extensions` list with
+      a non-empty `unreadable` one is "unknown", never "nothing refers to
+      this".
+
+  A missing extension gives no entries, never an error. The first three
+  groups keep the shape `context/3` reports under `references`; a module
+  that is not a loaded Ash resource gives empty groups.
+
+  ## Examples
+
+      iex> refs = AshAgentTools.Context.references_for(AshAgentTools.Test.Post, :attribute, :title)
+      iex> {Enum.map(refs.actions, & &1.name) |> Enum.sort(), refs.extensions, refs.unreadable}
+      {[:create], [], []}
+
+  """
+  @spec references_for(module(), atom(), atom()) :: %{
+          actions: [map()],
+          code_interfaces: [map()],
+          relationships: [map()],
+          extensions: [map()],
+          unreadable: [map()]
+        }
   def references_for(resource, kind, name) do
+    Map.merge(
+      core_references_for(resource, kind, name),
+      extension_references_for(resource, kind, name)
+    )
+  end
+
+  # What the safe-delete gate has always checked: a module it cannot read
+  # gives empty groups.
+  defp core_references_for(resource, kind, name) do
     references(%{module: resource}, %{kind: kind, name: name})
   rescue
-    _ -> []
+    _ -> references(nil, nil)
+  end
+
+  defp extension_references_for(resource, kind, name) do
+    if Ash.Resource.Info.resource?(resource) do
+      AshAgentTools.ExtensionReferences.references(resource, kind, name)
+    else
+      %{extensions: [], unreadable: []}
+    end
   end
 
   # -- references (position-aware) --------------------------------------------

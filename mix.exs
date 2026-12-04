@@ -139,6 +139,13 @@ defmodule AshAgentTools.MixProject do
       # app in dev. Compiled only when ash_ai is loaded.
       {:ash_ai, "~> 1.1", optional: true},
       {:bandit, "~> 1.5", optional: true},
+
+      # Extensions `AshAgentTools.Context.references_for/3` reads references
+      # from when a host loads them. They are read through Spark's DSL state,
+      # so the library never calls into either; the tests need real resources
+      # declaring them, hence test-only.
+      {:ash_graphql, "~> 1.12", only: :test},
+      {:ash_strangler, github: "lukegalea/ash_strangler", only: :test},
       {:file_system, "~> 1.1", optional: true},
 
       # Dev hygiene: static analysis and type checking.

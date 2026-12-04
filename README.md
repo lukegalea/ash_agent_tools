@@ -64,6 +64,7 @@ mix ash_agent.validate MyApp.Post create '{"title": "Hi"}' --out report.json
 mix ash_agent.can MyApp.Order approve --actor MyApp.User:8e1c-...   # the verdict, no execution
 mix ash_agent.search tag                     # find symbols by name substring
 mix ash_agent.context lib/my_app/accounts/post.ex:42  # what lives at this position
+mix ash_agent.references MyApp.Post title  # what refers to a field or action
 mix ash_agent.manifest --out before.json   # the semantic manifest of the compiled app
 mix ash_agent.diff manifest-old.json manifest-new.json
 mix ash_agent.journeys --touched before.json # the journeys a change since before.json touches
