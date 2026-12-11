@@ -12,6 +12,7 @@ defmodule Mix.Tasks.AshAgent.DomainMap do
 
       mix ash_agent.domain_map [--check] [--init]
           [--source PATH] [--target PATH] [--adr-dir PATH]
+      mix ash_agent.domain_map --affected BASE[..HEAD] [--source PATH] [--adr-dir PATH]
 
   `docs/domain-map.json` is the editorial source (planes, contexts, missions,
   terms, edges, package roles — plus the host policy as JSON data:
@@ -37,6 +38,18 @@ defmodule Mix.Tasks.AshAgent.DomainMap do
   prints what to edit next. It neither validates the seed nor rewrites an
   existing file.
 
+  **ADRs.** A context's `"adrs"` cite records in `--adr-dir` by number. The
+  rendered map shows each one's status, read from the record itself, so a
+  status is never written into the JSON. Generating fails when a citation is
+  not in the register or is superseded (cite the successor), and when a
+  mission, term or edge note states an ADR's status in prose.
+
+  `--affected BASE..HEAD` (or `--affected BASE`, against the working tree)
+  prints JSON: for every ADR changed in that range, the records it supersedes
+  or amends, those that supersede or amend it, and the contexts citing any of
+  them. Run it when you change an ADR, and update those contexts in the same
+  change. It reads git and files only and compiles nothing.
+
   **Boot contract: compile, don't start.** The task runs under
   `@requirements ["app.config"]` and reads compile-time info only: a resource
   description is rendered when the author wrote one and nothing invented when
@@ -57,7 +70,8 @@ defmodule Mix.Tasks.AshAgent.DomainMap do
           init: :boolean,
           source: :string,
           target: :string,
-          "adr-dir": :string
+          "adr-dir": :string,
+          affected: :string
         ]
       )
 
@@ -65,6 +79,14 @@ defmodule Mix.Tasks.AshAgent.DomainMap do
     target = Keyword.get(opts, :target, "docs/DOMAIN-MAP.md")
     adr_dir = Keyword.get(opts, :"adr-dir", "docs/adr")
 
+    if range = opts[:affected] do
+      affected(source, adr_dir, range)
+    else
+      render(opts, source, target, adr_dir)
+    end
+  end
+
+  defp render(opts, source, target, adr_dir) do
     AshAgentTools.TaskOutput.with_quiet_logger(opts, fn ->
       AshAgentTools.TaskOutput.ensure_compiled()
       AshAgentTools.TaskOutput.load_configured_domains()
@@ -274,6 +296,7 @@ defmodule Mix.Tasks.AshAgent.DomainMap do
 
   defp generate(source, target, adr_dir, domains, check?: check?) do
     data = load_source!(source)
+    AshAgentTools.DomainMap.validate_adrs!(data, AshAgentTools.Adr.load(adr_dir))
     model = AshAgentTools.DomainMap.build_model(data, domains)
 
     regions = AshAgentTools.DomainMap.regions(model, adr_dir, link_prefix(adr_dir, target))
@@ -302,6 +325,35 @@ defmodule Mix.Tasks.AshAgent.DomainMap do
         else
           Mix.shell().info("Unchanged #{target}")
         end
+    end
+  end
+
+  # -- affected -------------------------------------------------------------
+
+  defp affected(source, adr_dir, range) do
+    data = source |> File.read!() |> Jason.decode!()
+    adrs = AshAgentTools.Adr.load(adr_dir)
+
+    changed =
+      range
+      |> changed_files(adr_dir)
+      |> Enum.flat_map(fn path ->
+        case Regex.run(~r/(?:^|\/)(\d{4})-[^\/]*\.md$/, path) do
+          [_, number] -> [number]
+          nil -> []
+        end
+      end)
+
+    data
+    |> AshAgentTools.DomainMap.affected(adrs, changed)
+    |> Jason.encode!(pretty: true)
+    |> IO.puts()
+  end
+
+  defp changed_files(range, adr_dir) do
+    case System.cmd("git", ["diff", "--name-only", range, "--", adr_dir], stderr_to_stdout: true) do
+      {out, 0} -> String.split(out, "\n", trim: true)
+      {out, _} -> Mix.raise("git diff #{range} failed: #{String.trim(out)}")
     end
   end
 

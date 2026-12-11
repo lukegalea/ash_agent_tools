@@ -199,6 +199,8 @@ For agents without code execution:
 - `mix ash_agent.gate --verify | --explain JSON` — Explains a pre-flight gate decision, or verifies the gate's tables, as JSON (see "The pre-flight gate" above)
 - `mix ash_agent.serve [--port N] [--no-watch]` — Serve the Ash introspection MCP daemon (read-only); see the next section. Same compile-only boot contract as the other introspection tasks; the application is never started.
 - `mix ash_agent.domain_map [--check] [--init] [--source PATH] [--target PATH] [--adr-dir PATH]` — Render the domain map regions in a markdown file from an editorial JSON + Ash introspection (see "The domain map" below)
+- `mix ash_agent.domain_map --affected BASE[..HEAD]` — The contexts an ADR change touches, as JSON (see "The domain map" below)
+- `mix ash_agent.adr [--check] [--contiguous] [--adr-dir PATH]` — Lists the ADR register as JSON, or checks it agrees with itself (status, supersedes/amends in both directions)
 
 All tasks run under the **compile-only boot contract** (except
 `ash_agent.runtime`, which is *justified* in a full boot — the running tree
@@ -222,6 +224,17 @@ matters. Flags: `--out FILE` writes the JSON to a file instead of stdout;
 `--verbose` restores the logs (breaking pure-JSON stdout).
 
 ## The domain map
+
+**Start here when you don't yet know what governs a change.** Find the
+context in `docs/DOMAIN-MAP.md` (its mission, terms and resources). Follow its
+ADR links for the design intent; each link shows the record's current status,
+read from the record. Then verify the live contract with `describe` and
+`validate`: an ADR says what was decided, the code says what exists, and a
+proposed or "accepted, not built" ADR is not evidence of either. When a
+change edits an ADR, run `mix ash_agent.domain_map --affected origin/main`
+and update the missions, terms or citations of the contexts it lists in the
+same change. Never copy a pattern from a superseded ADR. The map cites the
+successor, and `mix ash_agent.adr` shows the chain.
 
 `mix ash_agent.domain_map` renders the domain map — a host's bounded contexts,
 their planes, substrates and relationships — into the marked
@@ -247,6 +260,18 @@ domain's resources, relationships, and the declared signal graph).
   referential integrity, lock existence and completeness until you remove the
   flag) and a skeleton markdown, then prints the next steps. It never
   rewrites an existing file.
+- **ADR citations are checked, and their status is derived.** A context's
+  `"adrs"` are record numbers. Rendering fails if one isn't in the register
+  or is superseded (cite what governs now), and if a mission, term or edge
+  note writes an ADR's status in prose (`"ADR 0048, proposed"`). The status
+  shown next to each link comes from the record, so it can't go stale.
+- **The register itself** is checked by `mix ash_agent.adr --check`:
+  headings, `Status`/`Date` lines, status families, `superseded by` naming an
+  existing successor, `Supersedes`/`Amends` targets existing, a superseded
+  record's own status agreeing, the `README.md` index, and dangling links
+  and mentions. An `ADR NNNN` qualified by another register's name
+  (`ash_enterprise ADR 0070`, `AE ADR 0070`) is left alone. Run both checks
+  in CI.
 - `--source`, `--target` and `--adr-dir` relocate the files when a host keeps
   them elsewhere. The renderers are pure code (`AshAgentTools.DomainMap`):
   `validate!/1` validates the JSON, `build_model/2` + `regions/3` render the
