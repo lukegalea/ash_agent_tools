@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Features
+
+- `mix ash_agent.adr` lists the ADR register as JSON (status, family, and
+  supersedes/amends in both directions). `--check` fails when the register
+  disagrees with itself. This was `mix ash_enterprise.adr.check`, moved here
+  for its second host, and it now also reads `Supersedes`/`Amends`. It
+  accepts MADR-style `# NNNN. Title` records.
+- The domain map shows each ADR link's status, read from the record. Rendering
+  and `--check` fail on a citation that isn't in the register, a superseded
+  citation, or an ADR status written into prose.
+- `mix ash_agent.domain_map --affected BASE[..HEAD]` prints the contexts an
+  ADR change touches, following amendments and supersession.
+- Usage rules: the domain map is the agents' front door to design intent.
+
 ### Breaking Changes
 
 `ash_rules` now keeps the rule IR's open names as strings (fact, predicate

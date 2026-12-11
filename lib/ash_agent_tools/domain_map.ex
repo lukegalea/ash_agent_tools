@@ -92,6 +92,18 @@ defmodule AshAgentTools.DomainMap do
 
     Enum.each(contexts, &validate_context!(&1, plane_ids, context_ids, draft?))
 
+    case status_in_prose(data) do
+      [] ->
+        :ok
+
+      hits ->
+        Mix.raise(
+          "The map states an ADR's status in prose; the status is derived from the register " <>
+            "when the map renders, so drop it from the text:\n" <>
+            Enum.map_join(hits, "\n", fn {where, text} -> "  #{where}: #{text}" end)
+        )
+    end
+
     lock = read_lock!()
 
     Enum.each(data["substrates"], &validate_substrate!(&1, context_ids, lock))
@@ -937,8 +949,117 @@ defmodule AshAgentTools.DomainMap do
     slug = String.pad_leading(Integer.to_string(n), 4, "0")
 
     case Path.wildcard(Path.join(adr_dir, "#{slug}-*.md")) do
-      [path | _] -> "[ADR #{n}](#{adr_link_prefix}/#{Path.basename(path)})"
-      [] -> "ADR #{n}"
+      [path | _] ->
+        "[ADR #{n}](#{adr_link_prefix}/#{Path.basename(path)})" <>
+          adr_status_suffix(AshAgentTools.Adr.parse(path))
+
+      [] ->
+        "ADR #{n}"
+    end
+  end
+
+  # The status is the record's own, read at render time: a status written
+  # into the map would go stale the day the record changes.
+  defp adr_status_suffix(%{family: nil}), do: ""
+
+  defp adr_status_suffix(%{family: "superseded", superseded_by: by}) when is_binary(by),
+    do: " (superseded → ADR #{String.to_integer(by)})"
+
+  defp adr_status_suffix(%{family: "accepted", status: status}) do
+    if status =~ ~r/not built/i, do: " (accepted, not built)", else: " (accepted)"
+  end
+
+  defp adr_status_suffix(%{family: family}), do: " (#{family})"
+
+  # -- ADR citations -----------------------------------------------------------
+
+  @status_in_prose ~r/\bADRs?[ -]?\d{1,4}\s*(?:[,:;(—–-]|is|was)\s*(proposed|accepted|superseded|rejected)\b/iu
+
+  @doc """
+  Checks the contexts' ADR citations against the register (`AshAgentTools.Adr.load/1`).
+  Raises `Mix.Error` listing every problem: a citation that isn't a positive
+  integer, an ADR that doesn't exist, or a superseded ADR (cite its successor:
+  the map points at what governs). Returns `:ok`.
+  """
+  def validate_adrs!(data, adrs) do
+    problems =
+      for context <- data["contexts"], n <- context["adrs"], problem = adr_problem(n, adrs) do
+        "Context #{inspect(context["id"])} cites #{problem}"
+      end
+
+    case problems do
+      [] -> :ok
+      _ -> Mix.raise(Enum.join(problems, "\n"))
+    end
+  end
+
+  defp adr_problem(n, _adrs) when not is_integer(n) or n < 1,
+    do: "#{inspect(n)}; an ADR citation is the record's number, a positive integer."
+
+  defp adr_problem(n, adrs) do
+    case adrs[String.pad_leading(Integer.to_string(n), 4, "0")] do
+      nil ->
+        "ADR #{n}, which is not in the register."
+
+      %{family: "superseded", superseded_by: by} ->
+        "ADR #{n}, which is superseded#{by && " by ADR #{String.to_integer(by)}"}; cite what governs now."
+
+      _ ->
+        nil
+    end
+  end
+
+  @doc """
+  Prose in the map that states an ADR's status (`"ADR 0048, proposed"`).
+  Status is derived from the register when the map renders, so a status
+  written into a mission, term or edge note is the stale-label bug. Returns
+  `[{where, text}]`.
+  """
+  def status_in_prose(data) do
+    for context <- data["contexts"],
+        {where, text} <- prose(context),
+        is_binary(text),
+        Regex.match?(@status_in_prose, text) do
+      {"context #{inspect(context["id"])} #{where}", text}
+    end
+  end
+
+  defp prose(context) do
+    [{"mission", context["mission"]}] ++
+      Enum.map(context["terms"] || [], &{"term #{inspect(&1["term"])}", &1["definition"]}) ++
+      Enum.map(context["edges"] || [], &{"edge to #{inspect(&1["to"])}", &1["note"]})
+  end
+
+  @doc """
+  The contexts a set of changed ADRs touches. For each changed number: the
+  record's title and status, the records it supersedes or amends and the
+  records that supersede or amend it, and every context that cites any of
+  them. JSON-encodable, ordered by number.
+  """
+  def affected(data, adrs, changed) do
+    for number <- changed |> Enum.uniq() |> Enum.sort() do
+      adr = adrs[number]
+      older = if adr, do: adr.supersedes ++ adr.amends, else: []
+      newer = AshAgentTools.Adr.successors(adrs, number)
+      related = Enum.uniq([number | older ++ newer])
+      ints = Enum.map(related, &String.to_integer/1)
+
+      %{
+        "adr" => number,
+        "title" => adr && adr.title,
+        "status" => adr && adr.status,
+        "deleted" => is_nil(adr),
+        "relates_to" => Enum.sort(older ++ newer) |> Enum.uniq(),
+        "contexts" =>
+          for context <- data["contexts"],
+              Enum.any?(context["adrs"], &(&1 in ints)) do
+            %{
+              "id" => context["id"],
+              "name" => context["name"],
+              "cites" => Enum.filter(context["adrs"], &(&1 in ints))
+            }
+          end
+      }
     end
   end
 end
