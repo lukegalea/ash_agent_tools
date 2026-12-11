@@ -63,6 +63,13 @@ defmodule AshAgentTools.MixProject do
       # transitively through ash).
       {:telemetry, "~> 1.2"},
 
+      # The search kernel behind the laws induction Space
+      # (`AshAgentTools.Laws.Induction`): detector candidates are data the
+      # kernel evolves under seeded, budgeted search. Pure and
+      # zero-dependency, so it adds nothing else to a consumer's graph.
+      {:ash_induction,
+       github: "lukegalea/ash_induction", ref: "0d3cda8e48742482b822b92fb335a7632fd77a25"},
+
       # Precise AST ranges for the semantic edit tools: editing a DSL block
       # means splicing exact source spans, and hand-rolled range math is
       # exactly the class of bug (Serena's "range-fidelity bugs") this
