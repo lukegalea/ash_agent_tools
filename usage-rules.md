@@ -269,7 +269,7 @@ domain's resources, relationships, and the declared signal graph).
   headings, `Status`/`Date` lines, status families, `superseded by` naming an
   existing successor, `Supersedes`/`Amends` targets existing, a superseded
   record's own status agreeing, the `README.md` index, and dangling links
-  and mentions. An `ADR NNNN` qualified by another register's name
+  and mentions. An ADR reference qualified by another register's name
   (`ash_enterprise ADR 0070`, `AE ADR 0070`) is left alone. Run both checks
   in CI.
 - `--source`, `--target` and `--adr-dir` relocate the files when a host keeps
