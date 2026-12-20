@@ -161,7 +161,8 @@ jobs:
   main-red:
     name: main red issue
     needs: gate
-    if: ${{ !cancelled() }}
+    # A run with no gate (gate skipped) has nothing to report.
+    if: ${{ !cancelled() && needs.gate.result != 'skipped' }}
     runs-on: ubuntu-latest
     permissions:
       issues: write
