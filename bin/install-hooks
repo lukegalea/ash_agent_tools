@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+#
+# SPDX-FileCopyrightText: 2026 Luke Galea
+#
+# SPDX-License-Identifier: MIT
+#
+# Make git run the hooks in .githooks/: the pre-push hook runs
+# `scripts/pre-ci --only push`, the static checks CI runs. Run it once per
+# clone; running it again changes nothing. Worktrees share the clone's
+# config, and the relative path makes each run its own checkout's hooks.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+git config core.hooksPath .githooks
+echo "bin/install-hooks: git runs the hooks in .githooks (pre-push: scripts/pre-ci --only push)"

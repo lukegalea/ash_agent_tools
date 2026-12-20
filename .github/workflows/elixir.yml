@@ -1,20 +1,25 @@
 # SPDX-FileCopyrightText: 2026 Luke Galea
 # SPDX-License-Identifier: MIT
 
+# The full CI: on push to master, on tags and weekly. Pull requests run
+# lean.yml instead (the static checks from scripts/pre-ci and the tests), which
+# this workflow also calls, so a master run checks everything a pull request
+# does plus dialyzer, the docs, both dependency audits and REUSE.
+#
+# A push to master whose git tree a green run of this workflow already tested
+# is skipped (lukegalea/ci-kit tree-dedupe). Lean pull-request runs never vouch:
+# they are runs of another workflow. While this workflow is red on master, a
+# tag or the schedule, one issue stays open (lukegalea/ci-kit main-red-issue).
+#
 # These checks are the ones ash-project's shared `ash-ci.yml` runs, written out
-# here instead of called.
-#
-# The shared workflow's credo job declares `permissions: security-events: write`
-# — and a job-level permissions block *replaces* the default set rather than
-# adding to it, so that job's token has no `contents: read`. On a public repo
-# actions/checkout needs no token and nobody notices; on a private one it fails
-# with "Repository not found", and a caller cannot grant back a permission the
-# called workflow dropped. So the shared workflow only stays green while this
-# repository stays public; this copy keeps working either way.
-#
-# Keep this file in step with upstream when adopting new checks. Its Credo SAST
-# upload is deliberately omitted: code scanning uploads need GitHub Advanced
-# Security, which private repositories do not have by default.
+# here instead of called. The shared workflow's credo job declares
+# `permissions: security-events: write`, and a job-level permissions block
+# replaces the default set rather than adding to it, so that job's token has no
+# `contents: read`. On a public repo actions/checkout needs no token and nobody
+# notices; on a private one it fails with "Repository not found". This copy
+# keeps working either way. Its Credo SAST upload is deliberately omitted: code
+# scanning uploads need GitHub Advanced Security, which private repositories
+# do not have by default.
 
 name: Elixir CI
 
@@ -22,8 +27,9 @@ on:
   push:
     branches: [master]
     tags: ["v*"]
-  pull_request:
-    branches: [master]
+  schedule:
+    - cron: "17 7 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -32,122 +38,38 @@ env:
   MIX_ENV: test
 
 jobs:
-  test:
-    name: mix test
+  route:
     runs-on: ubuntu-latest
-    # The BPMN/decision tooling tests run the real ash_bpmn/ash_decisions
-    # resource macros, which are AshPostgres by construction, against a
-    # sandboxed TestRepo. Everything else in the suite needs no database.
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_HOST_AUTH_METHOD: trust
-          TZ: UTC
-          PGTZ: UTC
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 5432:5432
+    permissions:
+      contents: read
+      actions: read # tree-dedupe reads earlier runs
+    outputs:
+      skip: ${{ steps.dedupe.outputs.skip }}
+      vouching-run: ${{ steps.dedupe.outputs.vouching-run }}
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: ./.github/actions/setup-elixir
+      - id: dedupe
+        uses: lukegalea/ci-kit/tree-dedupe@v1
         with:
-          deps-token: ${{ secrets.PRIVATE_DEPS_TOKEN }}
-      # The DMN compiler shells out to `xmllint` (boxic_dmn validates DMN
-      # documents against the normative XSD through it). Without it on PATH
-      # every decision fixture fails to load.
-      - run: sudo apt-get update && sudo apt-get install -y libxml2-utils
-      # Regression guard for AST-150. Under these seeds the decision tooling
-      # tests failed: the first DMN publish of the run timed out its FEEL
-      # parse while the engine's modules were still loading. The failure
-      # depends on timing as well as order, so a pass here is a guard, not
-      # proof. The random-seed run below writes the uploaded JUnit report.
-      - name: mix test (seeds that exposed AST-150)
-        run: |
-          mix test --seed 990638
-          mix test --seed 118424
-      - run: mix test
-      # The JUnit XML evidence that .sdlc/verification.yaml declares
-      # (report.path). junit_formatter writes it on every run; a missing
-      # report fails this job instead of passing without evidence.
-      - name: Upload JUnit test report
-        if: always()
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: junit-test-report
-          path: test/reports/junit/*.xml
-          if-no-files-found: error
+          jobs-required: |
+            lean
+            mix dialyzer
+            mix docs
+            mix deps.audit
+            mix hex.audit
+            REUSE compliance
 
-  compile-test:
-    name: MIX_ENV=test mix compile --warnings-as-errors
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: ./.github/actions/setup-elixir
-        with:
-          deps-token: ${{ secrets.PRIVATE_DEPS_TOKEN }}
-      - run: mix compile --force --warnings-as-errors
-
-  compile-dev:
-    name: MIX_ENV=dev mix compile --warnings-as-errors
-    runs-on: ubuntu-latest
-    env:
-      MIX_ENV: dev
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: ./.github/actions/setup-elixir
-        with:
-          mix-env: dev
-          deps-token: ${{ secrets.PRIVATE_DEPS_TOKEN }}
-      # dev is also where the analysis and docs tooling itself compiles
-      # (credo, dialyxir, ex_doc), so its warnings surface here too.
-      - run: mix compile --force --warnings-as-errors
-
-  # This repository's own Iron Laws judge (`mix ash_agent.laws`, run from
-  # source) over lib/, at its default `likely` tier, with comments and docs
-  # blanked (see scripts/iron-laws.sh). Hits that existed when the gate was
-  # added are listed in scripts/iron-laws.baseline.json; a new hit fails, and
-  # so does a baseline entry that no longer fires. Law #10 (atoms from
-  # strings) is never baselined: a #10 entry in the baseline fails the job.
-  iron-laws:
-    name: Iron laws judge
-    runs-on: ubuntu-latest
-    env:
-      MIX_ENV: dev
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: ./.github/actions/setup-elixir
-        with:
-          mix-env: dev
-          deps-token: ${{ secrets.PRIVATE_DEPS_TOKEN }}
-      - run: scripts/iron-laws.sh tree
-
-  format:
-    name: mix format --check-formatted
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: ./.github/actions/setup-elixir
-        with:
-          deps-token: ${{ secrets.PRIVATE_DEPS_TOKEN }}
-      - run: mix format --check-formatted
-
-  credo:
-    name: mix credo --strict
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: ./.github/actions/setup-elixir
-        with:
-          deps-token: ${{ secrets.PRIVATE_DEPS_TOKEN }}
-      - run: mix credo --strict
+  lean:
+    needs: route
+    if: ${{ !cancelled() && needs.route.outputs.skip != 'true' }}
+    uses: ./.github/workflows/lean.yml
+    secrets:
+      PRIVATE_DEPS_TOKEN: ${{ secrets.PRIVATE_DEPS_TOKEN }}
 
   dialyzer:
     name: mix dialyzer
+    needs: route
+    if: ${{ !cancelled() && needs.route.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     env:
       MIX_ENV: dev
@@ -157,12 +79,14 @@ jobs:
         with:
           mix-env: dev
           deps-token: ${{ secrets.PRIVATE_DEPS_TOKEN }}
-      # No plt_file is configured, so dialyxir keeps the PLT under _build —
+      # No plt_file is configured, so dialyxir keeps the PLT under _build,
       # already restored by the setup action's cache, keyed by mix.lock.
       - run: mix dialyzer --format short
 
   docs:
     name: mix docs
+    needs: route
+    if: ${{ !cancelled() && needs.route.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     env:
       MIX_ENV: dev
@@ -172,27 +96,19 @@ jobs:
         with:
           mix-env: dev
           deps-token: ${{ secrets.PRIVATE_DEPS_TOKEN }}
-      - run: mix docs
-
-  unused-deps:
-    name: mix deps.unlock --check-unused
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: ./.github/actions/setup-elixir
-        with:
-          deps-token: ${{ secrets.PRIVATE_DEPS_TOKEN }}
-      - run: mix deps.unlock --check-unused
+      - run: scripts/pre-ci docs
 
   audit:
     name: mix deps.audit
+    needs: route
+    if: ${{ !cancelled() && needs.route.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-elixir
         with:
           deps-token: ${{ secrets.PRIVATE_DEPS_TOKEN }}
-      - run: mix deps.audit
+      - run: scripts/pre-ci deps.audit
 
   # `mix deps.audit` (mix_audit) reads its own advisory database and has
   # reported "No vulnerabilities found" while Hex's advisory feed flagged
@@ -200,17 +116,57 @@ jobs:
   # retirements and security advisories, so both gates run.
   hex-audit:
     name: mix hex.audit
+    needs: route
+    if: ${{ !cancelled() && needs.route.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-elixir
         with:
           deps-token: ${{ secrets.PRIVATE_DEPS_TOKEN }}
-      - run: mix hex.audit
+      - run: scripts/pre-ci hex.audit
 
   reuse:
     name: REUSE compliance
+    needs: route
+    if: ${{ !cancelled() && needs.route.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: fsfe/reuse-action@v6
+
+  # Green when the route deduped the run (and nothing that ran failed), or
+  # when every job succeeded.
+  gate:
+    if: always()
+    needs: [route, lean, dialyzer, docs, audit, hex-audit, reuse]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -c 'map_values(.result)' <<<"$NEEDS"
+          if jq -e '.route.result == "success" and .route.outputs.skip == "true"
+                    and (del(.route) | all(.[]; .result == "success" or .result == "skipped"))' <<<"$NEEDS" >/dev/null; then
+            echo "Deduped: $(jq -r '.route.outputs["vouching-run"]' <<<"$NEEDS") already tested this tree."
+            exit 0
+          fi
+          jq -e 'del(.route) | all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null || {
+            echo "A job did not succeed."
+            exit 1
+          }
+
+  # One issue while this workflow is red on master, a tag or the schedule; the
+  # next green run closes it. It reports the gate and is not part of it.
+  main-red:
+    name: main red issue
+    needs: gate
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      actions: read
+    steps:
+      - uses: lukegalea/ci-kit/main-red-issue@v1
+        with:
+          failed: ${{ needs.gate.result != 'success' }}

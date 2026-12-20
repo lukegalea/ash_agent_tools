@@ -1,0 +1,119 @@
+# SPDX-FileCopyrightText: 2026 Luke Galea
+# SPDX-License-Identifier: MIT
+
+# The pull-request checks: the static checks from scripts/pre-ci (the list the
+# pre-push hook runs) and the tests. elixir.yml calls this file on push to
+# master, on tags and weekly, beside dialyzer, the docs, the audits and REUSE.
+#
+# `gate` is the one required check: it fails unless every job succeeded.
+
+name: Lean CI
+
+on:
+  pull_request:
+    branches: [master]
+  workflow_call:
+    secrets:
+      PRIVATE_DEPS_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+# A newer push to a pull request supersedes the run in progress.
+concurrency:
+  group: lean-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  MIX_ENV: test
+
+jobs:
+  test:
+    name: mix test
+    runs-on: ubuntu-latest
+    # The BPMN/decision tooling tests run the real ash_bpmn/ash_decisions
+    # resource macros, which are AshPostgres by construction, against a
+    # sandboxed TestRepo. Everything else in the suite needs no database.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          TZ: UTC
+          PGTZ: UTC
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-elixir
+        with:
+          deps-token: ${{ secrets.PRIVATE_DEPS_TOKEN }}
+      # The DMN compiler shells out to `xmllint` (boxic_dmn validates DMN
+      # documents against the normative XSD through it). Without it on PATH
+      # every decision fixture fails to load.
+      - run: sudo apt-get update && sudo apt-get install -y libxml2-utils
+      # Regression guard for AST-150. Under these seeds the decision tooling
+      # tests failed: the first DMN publish of the run timed out its FEEL
+      # parse while the engine's modules were still loading. The failure
+      # depends on timing as well as order, so a pass here is a guard, not
+      # proof. The random-seed run below writes the uploaded JUnit report.
+      - name: mix test (seeds that exposed AST-150)
+        run: |
+          mix test --seed 990638
+          mix test --seed 118424
+      - run: mix test
+      # The JUnit XML evidence that .sdlc/verification.yaml declares
+      # (report.path). junit_formatter writes it on every run; a missing
+      # report fails this job instead of passing without evidence.
+      - name: Upload JUnit test report
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: junit-test-report
+          path: test/reports/junit/*.xml
+          if-no-files-found: error
+
+  static:
+    name: static checks (scripts/pre-ci, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-elixir
+        with:
+          deps-token: ${{ secrets.PRIVATE_DEPS_TOKEN }}
+      - run: scripts/pre-ci compile format credo unused-deps
+
+  static-dev:
+    name: static checks (scripts/pre-ci, dev)
+    runs-on: ubuntu-latest
+    env:
+      MIX_ENV: dev
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-elixir
+        with:
+          mix-env: dev
+          deps-token: ${{ secrets.PRIVATE_DEPS_TOKEN }}
+      - run: scripts/pre-ci compile-dev iron-laws
+
+  # The one required check. A job that failed, was skipped or was cancelled
+  # turns it red.
+  gate:
+    if: always()
+    needs: [test, static, static-dev]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -c 'map_values(.result)' <<<"$NEEDS"
+          jq -e 'all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null || {
+            echo "A job did not succeed."
+            exit 1
+          }
