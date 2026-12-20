@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+#
+# SPDX-FileCopyrightText: 2026 Luke Galea
+#
+# SPDX-License-Identifier: MIT
+#
+# Before a push, run the static checks CI would otherwise find: the push subset
+# of scripts/pre-ci, on the checked-out tree. bin/install-hooks points git at
+# this directory.
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+main="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
+# git sets GIT_DIR and friends for the hook; left set, they would aim the git
+# calls of mix at this repository instead of a dependency's.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
+
+# Outside the project's devenv shell, enter it, so the checks run on the
+# toolchain the project pins. A worktree uses its main checkout's environment.
+if [ -z "${DEVENV_ROOT:-}" ] && [ -f "$main/devenv.nix" ] && command -v devenv >/dev/null 2>&1; then
+  cd "$main"
+  exec devenv shell -- "$root/scripts/pre-ci" --only push
+fi
+exec "$root/scripts/pre-ci" --only push

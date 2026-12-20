@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+#
+# SPDX-FileCopyrightText: 2026 Luke Galea
+#
+# SPDX-License-Identifier: MIT
+#
+# The static checks, in one list. CI runs them from here and the pre-push hook
+# (.githooks/pre-push, installed by bin/install-hooks) runs the push subset, so
+# the two cannot drift. Tests stay with CI.
+#
+# Usage: scripts/pre-ci [--only push | STEP...]
+#
+#   no arguments  every step in `all`, in order
+#   --only push   the steps in `push`, which the pre-push hook runs
+#   STEP...       the named steps, in the order given
+#
+# The pull-request workflow (.github/workflows/lean.yml) runs the push steps by
+# name; the full workflow (elixir.yml, on master, tags and weekly) runs the docs
+# and the audits by name. Dialyzer (it needs the cached PLT) and the REUSE
+# check (an action) stay in the workflow. The push subset leaves out the docs
+# and the audits: an advisory is about the lock on master, not the change being
+# pushed, and CI reports it.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export MIX_ENV=test
+
+all=(compile compile-dev format credo unused-deps iron-laws docs deps.audit hex.audit)
+push=(compile compile-dev format credo unused-deps iron-laws)
+
+step() {
+  case "$1" in
+    compile) mix compile --warnings-as-errors ;;
+    # dev is where the analysis and docs tooling compiles (credo, dialyxir,
+    # ex_doc), so its warnings surface here too.
+    compile-dev) MIX_ENV=dev mix compile --warnings-as-errors ;;
+    format) mix format --check-formatted ;;
+    credo) mix credo --strict ;;
+    unused-deps) mix deps.unlock --check-unused ;;
+    # This repository's own Iron Laws judge over lib/, against the reviewed
+    # baseline (scripts/iron-laws.sh explains the tiers and the baseline).
+    iron-laws) MIX_ENV=dev scripts/iron-laws.sh tree ;;
+    docs) MIX_ENV=dev mix docs ;;
+    # mix_audit's advisory database.
+    deps.audit) mix deps.audit ;;
+    # Hex's retirements and advisories: mix_audit has reported clean while
+    # Hex flagged a locked package, so both run.
+    hex.audit) mix hex.audit ;;
+    *)
+      echo "scripts/pre-ci: no step named '$1'" >&2
+      return 2
+      ;;
+  esac
+}
+
+usage() {
+  echo "usage: scripts/pre-ci [--only push | STEP...]" >&2
+  exit 2
+}
+
+case "${1:-}" in
+  "") set -- "${all[@]}" ;;
+  --only)
+    { [ "${2:-}" = push ] && [ $# -eq 2 ]; } || usage
+    set -- "${push[@]}"
+    ;;
+  -*) usage ;;
+esac
+
+for name in "$@"; do
+  start=$SECONDS
+  if step "$name"; then
+    echo "pre-ci: $name ok ($((SECONDS - start))s)"
+  else
+    echo "pre-ci: $name FAILED ($((SECONDS - start))s)" >&2
+    exit 1
+  fi
+done

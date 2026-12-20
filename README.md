@@ -537,6 +537,20 @@ adds a staged platform CA (`.sdlc-ca-bundle.crt`) to the trust store without
 `devenv.lock`, bump `containers.devenv.version` and the image tag in
 `devcontainer.json` together.
 
+### Checks before a push, and in CI
+
+Run `bin/install-hooks` once per clone. Git then runs `.githooks/pre-push`
+before every push: it runs `scripts/pre-ci --only push`, the static checks CI
+runs (compile with warnings as errors in test and dev, format, Credo, unused
+dependencies and the Iron Laws judge), inside the devenv shell when devenv is
+installed.
+
+Pull requests run `.github/workflows/lean.yml`: those static checks from the
+same script, and the tests. Its `gate` job is the required check. Pushes to
+master, tags and a weekly run also run dialyzer, the docs, both dependency
+audits and REUSE (`elixir.yml`), skip a tree a green run already tested, and
+keep one issue open while that run is red.
+
 ## License
 
 MIT — see [LICENSES/MIT.txt](LICENSES/MIT.txt).
