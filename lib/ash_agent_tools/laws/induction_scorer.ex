@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 ash_agent_tools contributors <https://github.com/lukegalea/ash_agent_tools>
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshAgentTools.Laws.Induction.Scorer do
   @moduledoc """
   Per-case cost for the law-detector Space (`AshInduction.Scorer`): a

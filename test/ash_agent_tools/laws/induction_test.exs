@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 ash_agent_tools contributors <https://github.com/lukegalea/ash_agent_tools>
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshAgentTools.Laws.InductionTest do
   @moduledoc """
   The law-detector Space, extracted from the host that first mined one
