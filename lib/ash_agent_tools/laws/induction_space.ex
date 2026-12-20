@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 ash_agent_tools contributors <https://github.com/lukegalea/ash_agent_tools>
+#
+# SPDX-License-Identifier: MIT
+
 defmodule AshAgentTools.Laws.Induction.Space do
   @moduledoc """
   The Space over line-detector candidates for a law (`AshInduction.Space`,
