@@ -27,12 +27,18 @@ export MIX_ENV=test
 all=(compile compile-dev format credo unused-deps iron-laws docs deps.audit hex.audit)
 push=(compile compile-dev format credo unused-deps iron-laws)
 
+# In CI (CI=true) the compile steps add --force: CI restores a cached _build
+# from another commit, and a file that is not recompiled may not report its
+# warnings again. A local checkout's _build is its own, so the hook compiles
+# incrementally.
+force=${CI:+--force}
+
 step() {
   case "$1" in
-    compile) mix compile --warnings-as-errors ;;
+    compile) mix compile --warnings-as-errors $force ;;
     # dev is where the analysis and docs tooling compiles (credo, dialyxir,
     # ex_doc), so its warnings surface here too.
-    compile-dev) MIX_ENV=dev mix compile --warnings-as-errors ;;
+    compile-dev) MIX_ENV=dev mix compile --warnings-as-errors $force ;;
     format) mix format --check-formatted ;;
     credo) mix credo --strict ;;
     unused-deps) mix deps.unlock --check-unused ;;
