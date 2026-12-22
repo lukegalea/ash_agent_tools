@@ -200,7 +200,7 @@ For agents without code execution:
 - `mix ash_agent.serve [--port N] [--no-watch]` — Serve the Ash introspection MCP daemon (read-only); see the next section. Same compile-only boot contract as the other introspection tasks; the application is never started.
 - `mix ash_agent.domain_map [--check] [--init] [--source PATH] [--target PATH] [--adr-dir PATH]` — Render the domain map regions in a markdown file from an editorial JSON + Ash introspection (see "The domain map" below)
 - `mix ash_agent.domain_map --affected BASE[..HEAD]` — The contexts an ADR change touches, as JSON (see "The domain map" below)
-- `mix ash_agent.package_card [--check] [--root DIR]...` — Render a package's README regions from its `package_card.json` (see "The package card" below); reads files only
+- `mix ash_agent.package_card [--check] [--root DIR]...` — Render a package's README regions from package_card.json (see "The package card" below); reads files only
 - `mix ash_agent.adr [--check] [--contiguous] [--adr-dir PATH]` — Lists the ADR register as JSON, or checks it agrees with itself (status, supersedes/amends in both directions)
 
 All tasks run under the **compile-only boot contract** (except
