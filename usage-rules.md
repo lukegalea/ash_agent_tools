@@ -200,6 +200,7 @@ For agents without code execution:
 - `mix ash_agent.serve [--port N] [--no-watch]` — Serve the Ash introspection MCP daemon (read-only); see the next section. Same compile-only boot contract as the other introspection tasks; the application is never started.
 - `mix ash_agent.domain_map [--check] [--init] [--source PATH] [--target PATH] [--adr-dir PATH]` — Render the domain map regions in a markdown file from an editorial JSON + Ash introspection (see "The domain map" below)
 - `mix ash_agent.domain_map --affected BASE[..HEAD]` — The contexts an ADR change touches, as JSON (see "The domain map" below)
+- `mix ash_agent.package_card [--check] [--root DIR]...` — Render a package's README regions from its `package_card.json` (see "The package card" below); reads files only
 - `mix ash_agent.adr [--check] [--contiguous] [--adr-dir PATH]` — Lists the ADR register as JSON, or checks it agrees with itself (status, supersedes/amends in both directions)
 
 All tasks run under the **compile-only boot contract** (except
@@ -222,6 +223,23 @@ actions carry `did_you_mean`). Cold starts may still print dependency
 compilation before the task body runs, so compile before parsing if that
 matters. Flags: `--out FILE` writes the JSON to a file instead of stdout;
 `--verbose` restores the logs (breaking pure-JSON stdout).
+
+## The package card
+
+`package_card.json` holds what a package says about itself that no other file
+owns: its status, the rung of the spectrum it serves, what each companion
+package enables, its surfaces, its journeys or worked example, and its limits.
+`mix ash_agent.package_card` renders it into five README regions
+(`<!-- package-card:<name>:start/end -->`: `overview`, `works-with`,
+`surfaces`, `journeys`, `limits`).
+
+- **Never edit a region.** Change the card, run the task, commit both.
+- **Never copy a fact into the card.** The purpose is `description` in
+  `mix.exs`, and how a companion arrives is read from `deps`; the task takes
+  both from there and refuses a card that restates the purpose.
+- **Every claim cites a file in the package.** A cited file that moved or was
+  deleted fails `--check`.
+- A host checks the packages it pins with `--check --root deps/<package>`.
 
 ## The domain map
 
