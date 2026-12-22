@@ -4,6 +4,10 @@
 
 ### Features
 
+- `mix ash_agent.package_card` renders a package's README regions from
+  `package_card.json`, taking the purpose and the dependency kinds from
+  `mix.exs`. `--check` fails on a stale README or a cited file that is gone;
+  `--root` checks another checkout without compiling or running it.
 - `mix ash_agent.adr` lists the ADR register as JSON (status, family, and
   supersedes/amends in both directions). `--check` fails when the register
   disagrees with itself. This was `mix ash_enterprise.adr.check`, moved here
