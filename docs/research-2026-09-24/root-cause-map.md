@@ -32,15 +32,15 @@ misattributed to the wrong one:
 (3) ash_a2ui admin catalog    — ash_admin_catalog.js: 10 semantic components
     (entityPage, dataGrid, recordPanel, formSection, actionBar, statusBanner…)
     with a --ash-admin-* → --a2ui-* token ladder. SLATE/INDIGO design language,
-    hardcodes 1px borders, soft shadows, grey inputs. **DARK in clinic-demo.**
-(4) clinic-demo host          — neobrutalism.css tokens + --a2ui-* bridge +
+    hardcodes 1px borders, soft shadows, grey inputs. **DARK in the host.**
+(4) the host application      — neobrutalism.css tokens + --a2ui-* bridge +
     core_components.ex (badge/button/card — genuinely neobrutalist) + root layout.
 (5) ash_a2ui Elixir encoder   — v0_9_1.ex decides the component tree the wire
     carries. `badge <field>` → `Text variant: "caption"`. Form panel → bare
     Column (no Card). Surface title → not emitted at all in basic mode.
 ```
 
-**The load-bearing fact:** `config/config.exs:45-58` — clinic-demo runs
+**The load-bearing fact:** `config/config.exs:45-58` — the host runs
 `catalog: :basic`. Admin_v1 was verified working then disabled because it drops
 the Board's sectioned table from the wire entirely (upstream
 `admin_core_table?` fallback bug). So **every surface screenshot is the BASIC

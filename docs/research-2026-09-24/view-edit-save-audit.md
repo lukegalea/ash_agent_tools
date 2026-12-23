@@ -1,5 +1,5 @@
-# Clinic-demo interactive row-action / view-button audit
-**Live app:** http://127.0.0.1:4000 (experience v2, basic catalog) · **Method:** Playwright 1280×800, deep shadow-DOM walks (a2ui lit components), before/after screenshots + DOM/text diffs + websocket frame capture; cross-checked against `lib/clinic_demo_web/a2ui/*.ex`, `deps/ash_a2ui/lib/ash_a2ui/action_handler.ex`, `experience.ex`, `encoder/v0_9_1.ex`.
+# Host application: interactive row-action / view-button audit
+**Live app:** http://127.0.0.1:4000 (experience v2, basic catalog) · **Method:** Playwright 1280×800, deep shadow-DOM walks (a2ui lit components), before/after screenshots + DOM/text diffs + websocket frame capture; cross-checked against `lib/my_app_web/a2ui/*.ex`, `deps/ash_a2ui/lib/ash_a2ui/action_handler.ex`, `experience.ex`, `encoder/v0_9_1.ex`.
 **Actor states:** anon (fresh session) and actor-set (banner flow → `/a2ui/actor?id=…`; verified via the "No one is acting." banner clearing with a valid clinician).
 
 Key coordinates of the failure space: the only feedback surface in the basic catalog is one `status_text` line at the **very bottom** of the page (`A2UI-BASIC-TEXT` bound to `/ui/feedback/message`). Measured y positions: /worklist y≈699 (visible), /schedule y≈1164, /patients y≈1100+, /intake y≈1649 (all **below the 800px fold**).
