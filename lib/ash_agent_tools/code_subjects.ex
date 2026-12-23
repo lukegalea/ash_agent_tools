@@ -94,6 +94,11 @@ defmodule AshAgentTools.CodeSubjects do
       [{:module, "Demo", "lib/demo.ex:1"}, {:function, "Demo.hello/1", "lib/demo.ex:2"}]
   """
 
+  # Optional dependencies, absent in a host that does not ship them: their calls are
+  # guarded at run time (`AshAgentTools.Availability`), so the compiler's undefined-module
+  # warning is expected, and a path dependency would print it again on every `mix` run.
+  @compile {:no_warn_undefined, [AshAgentTools.CodeSubjects.Digest]}
+
   alias AshAgentTools.Availability
   alias AshAgentTools.CodeSubjects.DiffHunks
   alias AshAgentTools.CodeSubjects.ElixirSource

@@ -40,6 +40,11 @@ defmodule AshAgentTools.Bpmn do
   the compiled graph is the artifact an agent needs.
   """
 
+  # Optional dependencies, absent in a host that does not ship them: their calls are
+  # guarded at run time (`AshAgentTools.Availability`), so the compiler's undefined-module
+  # warning is expected, and a path dependency would print it again on every `mix` run.
+  @compile {:no_warn_undefined, [AshBpmn.Resources, AshBpmn.Scope, AshBpmn.StateExport]}
+
   require Ash.Query
 
   alias AshAgentTools.Availability

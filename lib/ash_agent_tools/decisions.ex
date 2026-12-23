@@ -34,6 +34,17 @@ defmodule AshAgentTools.Decisions do
   a case.
   """
 
+  # Optional dependencies, absent in a host that does not ship them: their calls are
+  # guarded at run time (`AshAgentTools.Availability`), so the compiler's undefined-module
+  # warning is expected, and a path dependency would print it again on every `mix` run.
+  @compile {:no_warn_undefined,
+            [
+              AshDecisions.Catalogue,
+              AshDecisions.Evaluator,
+              AshDecisions.Resources,
+              AshDecisions.Scope
+            ]}
+
   require Ash.Query
 
   alias AshAgentTools.Availability
