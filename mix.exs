@@ -7,10 +7,9 @@ defmodule AshAgentTools.MixProject do
 
   @version "0.1.0"
   @description """
-  Read-only Ash introspection for AI agents: describe resources and actions,
-  validate inputs, and explain and evaluate authorization without running
-  anything. Ships as plain modules, Mix tasks and usage rules, plus an
-  optional loopback MCP daemon that compiles the project and never starts it.
+  Lets a coding agent ask a compiled Ash app what its actions accept, check an
+  input and see who may run it, without starting the application. Also checks
+  code against the Iron Laws and edits DSL blocks.
   """
 
   def project do
@@ -189,8 +188,16 @@ defmodule AshAgentTools.MixProject do
     [
       main: "readme",
       extras:
-        ["README.md", "CHANGELOG.md", "usage-rules.md", "usage-rules/iron-laws.md"] ++
-          extra_docs()
+        [
+          "README.md",
+          "docs/guides/tools-reference.md",
+          "docs/guides/ash-ai.md",
+          "docs/guides/pre-flight-gate.md",
+          "docs/guides/development.md",
+          "CHANGELOG.md",
+          "usage-rules.md",
+          "usage-rules/iron-laws.md"
+        ] ++ extra_docs()
     ]
   end
 

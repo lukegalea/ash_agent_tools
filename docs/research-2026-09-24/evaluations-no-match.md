@@ -24,7 +24,7 @@ upstream + ash_decisions), with zero required host changes.
 
 ## 1. The data (live, seeded DB via docker `mix run`)
 
-Query: `ClinicDemo.Decisions.Evaluation` (7 rows total). Sample (5 of 6 newest):
+Query: `MyApp.Decisions.Evaluation` (7 rows total). Sample (5 of 6 newest):
 
 ```
 key=appointment.triage v1 decision=AppointmentTriage
@@ -54,7 +54,7 @@ E.g. row 1 (`severity=2, dog, adult → "urgent"`) should record `["rule_moderat
 
 ## 2. The plumbing (framework — `ash_decisions`)
 
-`~/ast-forks/ash_decisions/lib/ash_decisions/evaluator.ex`:
+`ash_decisions/lib/ash_decisions/evaluator.ex`:
 
 - **Lines 31–36 (moduledoc)** — the smoking gun, self-documented:
 
@@ -106,21 +106,20 @@ and then throws it away:
 
 `boxic_dmn` is an **upstream Hex dependency** of ash_decisions
 (ash_decions/mix.exs:75 `{:boxic_dmn, "~> 0.3"}`), adopted-not-written per the ash_decisions
-README ("The engine is adopted, not written" / Boxic, Apache-2.0). There is no local fork
-under `~/ast-forks/`.
+README ("The engine is adopted, not written" / Boxic, Apache-2.0). There is no local fork.
 
-## 4. The surface (host — `clinic-demo`) — exonerated
+## 4. The surface (the host application) — exonerated
 
-- `lib/clinic_demo_web/a2ui/evaluation_ui.ex:26–44` — the table declares
+- `lib/my_app_web/a2ui/evaluation_ui.ex:26–44` — the table declares
   `:matched_rule_ids` in `fields` and in `row_layout.meta`, and `field :matched_rule_ids,
   label "Matched rules"` (54–56). It renders exactly what the record carries.
 - Verified by headless probe (playwright, shadow-DOM-piercing) against
-  http://127.0.0.1:4000/evaluations (`ClinicDemoWeb.A2ui.EvaluationsLive` →
+  http://127.0.0.1:4000/evaluations (`MyAppWeb.A2ui.EvaluationsLive` →
   `AshA2ui.LiveRenderer`, `EvaluationUI`): every card shows the caption **"Matched rules"**
   with a **blank value**, and **"Hit policy"** likewise blank. Screenshot:
   `/tmp/opencode/evaluations.png`.
 - **There is no "no rules matched" default.** Grepped the literal (and variants) across
-  `clinic-demo` (lib/, assets/, priv/), `ash_decisions`, `ash_a2ui` (lib + priv/js), the
+  the host (lib/, assets/, priv/), `ash_decisions`, `ash_a2ui` (lib + priv/js), the
   built bundle `priv/static/assets/js/app.js`, and `assets/node_modules/@a2ui/` — zero
   hits. The only "…rules matched" string in the bundle is `"none of the block rules
   matched"`, which belongs to the unrelated `ash_compliance` guard path. The
@@ -188,10 +187,10 @@ limitation**, visible through an honest surface.
    `matched_rule_ids: ["rule_gold_large"]` at 199/205 — those tests write it manually; add
    an `Evaluator.evaluate` end-to-end assertion). Keep the resources/TCK surface unchanged.
 
-### C. `clinic-demo` (host) — nothing required; two optional touches
+### C. The host — nothing required; two optional touches
 
-- **Required: none.** `EvaluationUI` (lib/clinic_demo_web/a2ui/evaluation_ui.ex:29,41,54)
-  and the `Evaluation` resource (lib/clinic_demo/decisions/evaluation.ex) already declare
+- **Required: none.** `EvaluationUI` (lib/my_app_web/a2ui/evaluation_ui.ex:29,41,54)
+  and the `Evaluation` resource (lib/my_app/decisions/evaluation.ex) already declare
   everything; once the framework writes real values, cards render them (the wire encoder
   passes lists through).
 - Optional 1 (cosmetic): an empty-state for legacy rows — a `badge_text`-style mapping or
