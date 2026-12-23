@@ -162,4 +162,5 @@ which is source-available and not open source. Individuals may use it for
 personal study, evaluation, education or research, not in production.
 Organisations may read it but need a written licence to use it. The licence
 says that depending on it counts as using it, so these terms apply when you
-install this package.
+install this package. The optional `ash_judgments` dependency is under the
+same licence.
