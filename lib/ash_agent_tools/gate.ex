@@ -98,6 +98,18 @@ defmodule AshAgentTools.Gate do
   same question without writing.
   """
 
+  # Optional dependencies, absent in a host that does not ship them: their calls are
+  # guarded at run time (`AshAgentTools.Availability`), so the compiler's undefined-module
+  # warning is expected, and a path dependency would print it again on every `mix` run.
+  @compile {:no_warn_undefined,
+            [
+              AshDecisions.Compiler,
+              AshDecisions.Evaluator,
+              AshDecisions.Verification.Finding,
+              AshDecisions.Verification.Obligation,
+              AshDecisions.Verifier
+            ]}
+
   alias AshAgentTools.Availability
   alias AshAgentTools.Gate.Request
 
