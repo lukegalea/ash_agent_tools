@@ -1,0 +1,127 @@
+{
+  "status": {
+    "stage": "early",
+    "note": "0.1.0, unreleased, git only. The API may change."
+  },
+  "spectrum": {
+    "rung": "substrate",
+    "note": "It reads what your app declares and helps agents work on it. The optional gate applies decision tables."
+  },
+  "links": {
+    "domain_map": "https://github.com/lukegalea/ash_enterprise/blob/main/docs/DOMAIN-MAP.md",
+    "spectrum": "https://github.com/lukegalea/ash_enterprise/blob/main/docs/manifesto/08-models-observe-declarations-decide.md#the-spectrum"
+  },
+  "works_with": [
+    {
+      "package": "ash_induction",
+      "enables": "Search for better Iron Law detectors against a corpus of recorded cases.",
+      "evidence": "lib/ash_agent_tools/laws/induction_space.ex"
+    },
+    {
+      "package": "ash_rules",
+      "enables": "Agents list your rule sets and try facts against them without writing anything.",
+      "evidence": "lib/ash_agent_tools/rules.ex"
+    },
+    {
+      "package": "ash_state_machine",
+      "enables": "Agents read a resource's states and transitions, with Mermaid diagrams.",
+      "evidence": "lib/ash_agent_tools/transitions.ex"
+    },
+    {
+      "package": "ash_bpmn",
+      "enables": "Agents read process definitions, their graphs and what is in flight, without moving anything.",
+      "evidence": "lib/ash_agent_tools/bpmn.ex"
+    },
+    {
+      "package": "ash_decisions",
+      "enables": "Agents list decisions and evaluate a published one without recording it, and the pre-flight gate runs on its tables.",
+      "evidence": "lib/ash_agent_tools/gate.ex"
+    },
+    {
+      "package": "ash_journeys",
+      "enables": "Agents see which journeys are proven and which ones a change touches.",
+      "evidence": "lib/ash_agent_tools/journeys.ex"
+    },
+    {
+      "package": "ash_a2ui",
+      "enables": "Screens and their row actions appear in the semantic manifest, so a change can be traced to a screen.",
+      "evidence": "lib/ash_agent_tools/semantic_manifest.ex"
+    },
+    {
+      "package": "ash_judgments",
+      "enables": "Recorded judgments about code read as stale once the code they saw has changed.",
+      "evidence": "lib/ash_agent_tools/code_subjects/digest.ex"
+    },
+    {
+      "package": "ash_ai",
+      "enables": "Nine of the tools on ash_ai's MCP router inside your app, in dev.",
+      "evidence": "lib/ash_agent_tools/ash_ai.ex"
+    }
+  ],
+  "surfaces": [
+    {
+      "name": "`AshAgentTools`",
+      "kind": "functions: describe, validate, can, search, context",
+      "evidence": "lib/ash_agent_tools.ex"
+    },
+    {
+      "name": "`mix ash_agent.*`",
+      "kind": "Mix tasks with JSON output",
+      "evidence": "lib/mix/tasks/ash_agent.describe.ex"
+    },
+    {
+      "name": "`mix ash_agent.serve`",
+      "kind": "MCP daemon on loopback",
+      "evidence": "lib/ash_agent_tools/mcp/cards.ex"
+    },
+    {
+      "name": "`AshAgentTools.AshAi`",
+      "kind": "ash_ai tool domain",
+      "evidence": "lib/ash_agent_tools/ash_ai.ex"
+    },
+    {
+      "name": "`AshAgentTools.Edit`",
+      "kind": "edits to DSL blocks, dry run by default",
+      "evidence": "lib/ash_agent_tools/edit.ex"
+    },
+    {
+      "name": "`AshAgentTools.Laws`",
+      "kind": "judge for the Iron Laws and your own",
+      "evidence": "lib/ash_agent_tools/laws.ex"
+    },
+    {
+      "name": "`AshAgentTools.Gate`",
+      "kind": "pre-flight check of an agent's tool call",
+      "evidence": "lib/ash_agent_tools/gate.ex"
+    },
+    {
+      "name": "`AshAgentTools.CodeSubjects`",
+      "kind": "code as addressable subjects for judged questions",
+      "evidence": "lib/ash_agent_tools/code_subjects.ex"
+    },
+    {
+      "name": "`mix ash_agent.domain_map`, `mix ash_agent.adr`",
+      "kind": "domain map and decision register",
+      "evidence": "lib/mix/tasks/ash_agent.domain_map.ex"
+    },
+    {
+      "name": "`mix ash_agent.package_card`",
+      "kind": "renders a package's README regions",
+      "evidence": "lib/mix/tasks/ash_agent.package_card.ex"
+    },
+    {
+      "name": "`AshAgentTools.Kit`",
+      "kind": "workspace read, search, edit and shell functions",
+      "evidence": "lib/ash_agent_tools/kit.ex"
+    }
+  ],
+  "example": "test/ash_agent_tools_test.exs",
+  "limits": [
+    "It requires `ash_induction`, which is source-available, not open source. Organisations need a written licence to use it.",
+    "It sees only loaded modules. The daemon and the tasks compile your project but do not start it.",
+    "Validation checks inputs only. Authorization, uniqueness and actor-dependent validations surface when the action runs.",
+    "`can` answers `:maybe` where a check would need a database query. It reads the actor record, and the target record for an update or destroy, without authorization.",
+    "The daemon has no authentication. It listens on loopback only.",
+    "The pre-flight gate is a guardrail, not a security boundary, and needs `ash_decisions`."
+  ]
+}
