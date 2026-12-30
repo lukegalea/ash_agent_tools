@@ -55,8 +55,11 @@ defmodule AshAgentTools.MixProject do
 
   defp deps do
     [
-      # Test-only: the static checks behind test/serial_files_guard_test.exs.
-      {:scoped_env, github: "lukegalea/scoped_env", tag: "v0.2.0", only: :test, runtime: false},
+      # The static checks behind test/serial_files_guard_test.exs. ash_agent
+      # (an optional dep) declares scoped_env unconditionally, so an
+      # `only: :test` restriction here cannot stand: a dep's spec must be
+      # coherent across the graph. runtime: false keeps it out of releases.
+      {:scoped_env, github: "lukegalea/scoped_env", tag: "v0.2.0", runtime: false},
       {:ash, "~> 3.0"},
       {:jason, "~> 1.4"},
 
