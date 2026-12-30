@@ -10,7 +10,10 @@ defmodule AshAgentTools.DescribeEffectsTest do
 
   # Nothing else in the suite may have touched the domain yet, and a beam on
   # disk is not a loaded module: load the fixture before describing it.
-  setup_all do: Code.ensure_loaded!(Shipment)
+  setup_all do
+    Code.ensure_loaded!(Shipment)
+    :ok
+  end
 
   describe "describe_action/2 effects" do
     test "carries the effects declaration with needs and fails" do
