@@ -107,11 +107,7 @@ defmodule AshAgentTools.MixProject do
       # ash_bpmn (BPMN process engine) and ash_decisions (DMN decisions) are
       # GitHub deps.
       {:ash_rules, github: "lukegalea/ash_rules", optional: true},
-      # Pinned to the needs/fails commit until lukegalea/ash_agent merges it; drop the ref then.
-      {:ash_agent,
-       github: "lukegalea/ash_agent",
-       ref: "2588211cc6b2e6c7ff5284cca834b8aa9923e121",
-       optional: true},
+      {:ash_agent, github: "lukegalea/ash_agent", optional: true},
       {:ash_state_machine, "~> 0.2.13", optional: true},
       {:ash_bpmn, github: "lukegalea/ash_bpmn", optional: true},
       {:ash_decisions, github: "lukegalea/ash_decisions", optional: true},
