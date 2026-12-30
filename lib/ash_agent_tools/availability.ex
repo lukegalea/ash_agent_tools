@@ -25,7 +25,8 @@ defmodule AshAgentTools.Availability do
   """
 
   @type integration ::
-          :ash_rules
+          :ash_agent
+          | :ash_rules
           | :ash_state_machine
           | :ash_bpmn
           | :ash_decisions
@@ -33,6 +34,14 @@ defmodule AshAgentTools.Availability do
           | :ash_journeys
 
   @integrations [
+    %{
+      integration: :ash_agent,
+      module: AshAgent.Effects.Info,
+      dep: ~s({:ash_agent, github: "lukegalea/ash_agent"}),
+      tools: [:describe],
+      concept:
+        "effects declarations: what each action touches outside the app (needs) and the failures it may raise (fails)"
+    },
     %{
       integration: :ash_rules,
       module: AshRules,
