@@ -4,6 +4,13 @@
 
 ### Features
 
+- `AshAgentTools.FunctionSelector`: an `ash:v0` id for a plain function, public
+  or private, `ash:v0:<Module>#function:<name>/<arity>`. `new/3` writes it from
+  a module, name and arity, `parse/1` reads it, and `resolve/1` finds the
+  function in its compiled module's debug info. All clauses are one symbol, an
+  arity made by a default resolves to the defined one, and macros and symbolic
+  operators are refused. The ids of DSL declarations are unchanged, and the
+  semantic manifest lists no functions.
 - `mix ash_agent.package_card` renders a package's README regions from
   `package_card.json`, taking the purpose and the dependency kinds from
   `mix.exs`. `--check` fails on a stale README or a cited file that is gone;

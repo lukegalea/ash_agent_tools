@@ -714,6 +714,30 @@ Truncation is a ladder, not a wall: `semantic_search/2` takes
 per-resource counts; `context/3` takes `:max_list` (default 25) and marks
 capped lists with `*_truncated?` shown/total entries.
 
+## Function selectors
+
+A name path and the semantic manifest name DSL declarations. To record or look
+up a **plain function**, use `AshAgentTools.FunctionSelector`:
+
+```elixir
+{:ok, id} = AshAgentTools.FunctionSelector.new(MyApp.Accounts, :register, 2)
+# "ash:v0:MyApp.Accounts#function:register/2"
+AshAgentTools.FunctionSelector.resolve(id)
+# {:ok, %{selector: id, visibility: :public, source: %{file: _, line: _}, ...}}
+```
+
+- Give `new/3` the **defined** arity: `def f(a, b \\ 1)` is `f/2`. It writes text
+  and checks nothing exists. `resolve/1` answers `f/1` with `f/2`.
+- All clauses of a name and arity are one symbol. Private functions resolve too.
+- Macros, symbolic operators (`<~>`) and quoted names have no selector.
+- Every refusal is `{:error, %{error: code, message: _}}`. `unknown_module` and
+  `unknown_function` mean it is not there. `no_debug_info` means the compiled
+  module cannot say (a stripped release, a module compiled in memory): do not
+  read it as "removed". `not_a_function_selector` is any other `ash:v0` id.
+- `source` is where the function was compiled from. The file may have changed or
+  gone since.
+- `AshAgentTools.resolve/1` and the edit tools take name paths, not these ids.
+
 ## The iron-law judge
 
 `judge_laws/2` (facade for `AshAgentTools.Laws.judge/2`) checks a snippet, a

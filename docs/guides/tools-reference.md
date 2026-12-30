@@ -176,6 +176,14 @@ parser.
   with the `ash:v0:<Module>#<dsl_path>/<name>` ids and `identity`/`shape`/
   `content` digests proposed in the *Spark/Ash Semantic Manifest, v0* RFC.
   Canonical JSON, no spans: two builds of the same code are the same bytes.
+- **Function selectors** — `AshAgentTools.FunctionSelector` gives a plain
+  function, public or private, an `ash:v0` id of its own:
+  `ash:v0:<Module>#function:<name>/<arity>`, for a record of an edit that has to
+  name one. `new/3` writes it from a module, name and arity, without looking the
+  function up; `parse/1` reads it; `resolve/1` returns the defined arity,
+  `:public` or `:private`, and where it was compiled from. It reads the compiled
+  module's debug info, so a stripped release answers `no_debug_info`, not
+  "unknown". The manifest itself lists no functions.
 - **Manifest diffing** — `diff_manifest/2` structurally diffs two
   semantic-manifest JSON documents by stable symbol id into
   added/removed/changed symbol sets. A document of an unknown
