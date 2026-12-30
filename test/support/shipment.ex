@@ -19,6 +19,8 @@ defmodule AshAgentTools.Test.Shipment do
   actions do
     defaults [:read]
 
+    read :inspect_shipment
+
     update :ship
   end
 
