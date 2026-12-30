@@ -20,5 +20,6 @@ defmodule AshAgentTools.Test.Domain do
     resource AshAgentTools.Test.Probed
     resource AshAgentTools.Test.User
     resource AshAgentTools.Test.Machine
+    resource AshAgentTools.Test.Shipment
   end
 end

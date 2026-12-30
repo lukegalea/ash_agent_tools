@@ -58,7 +58,10 @@ defmodule AshAgentTools.Describe do
   The report is self-describing: a `"~legend"` map at the top level explains
   the non-obvious keys, `accepts` aliases `accept`, and every accepted
   attribute appears in `input.attributes` with its type, constraints, and
-  defaults — required inputs are never bare names without detail.
+  defaults — required inputs are never bare names without detail. `effects`
+  carries the action's `AshAgent.Effects` declaration when the ash_agent
+  package is loaded; `nil` means no declaration or not loaded, never "no
+  effects".
 
   Raises `ArgumentError` for unknown resources and actions.
   """
@@ -77,6 +80,7 @@ defmodule AshAgentTools.Describe do
       returns: return_shape(resource, action),
       arguments: Enum.map(action.arguments, &argument_info/1),
       input: input_contract(resource, action),
+      effects: effects(resource, action),
       code_interfaces: code_interfaces(resource, action),
       source: Source.from_entity(action),
       "~legend": action_legend()
@@ -468,10 +472,31 @@ defmodule AshAgentTools.Describe do
     })
   end
 
+  # The action's effects declaration (`AshAgent.Effects`), as the JSON-safe
+  # map `AshAgent.Effects.Effect.to_map/1` produces. The key is always
+  # present; `nil` means "no declaration, or ash_agent is not loaded" and is
+  # never read as "no effects" — an undeclared action reads as MCP's defaults,
+  # which assume it writes and asks first.
+  defp effects(resource, action) do
+    if Code.ensure_loaded?(AshAgent.Effects.Info) do
+      case AshAgent.Effects.Info.effect(resource, action.name) do
+        nil -> nil
+        effect -> AshAgent.Effects.Effect.to_map(effect)
+      end
+    else
+      nil
+    end
+  end
+
   defp action_legend do
     Map.merge(@shared_legend, %{
       "input.required" =>
-        "names an agent must provide — full detail for every input lives in input.arguments and input.attributes"
+        "names an agent must provide — full detail for every input lives in input.arguments and input.attributes",
+      "effects" =>
+        "the action's AshAgent.Effects declaration as a map, or null = no declaration / ash_agent not loaded",
+      "effects.needs" =>
+        "outside resources the action touches; from the closed set clock, random, http, llm, fs, tasks",
+      "effects.fails" => "exception modules the action may raise"
     })
   end
 

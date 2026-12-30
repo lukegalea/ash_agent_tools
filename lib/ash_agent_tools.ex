@@ -431,14 +431,15 @@ defmodule AshAgentTools do
   Reports which optional concept integrations are active in this VM.
 
   The optional-dep activation contract, made introspectable: one entry per
-  optional integration (`:ash_rules`, `:ash_state_machine`) with its
-  `active?` status, the dep to add, and the tools it unlocks. Never raises.
+  optional integration (`:ash_agent`, `:ash_rules`, `:ash_state_machine`)
+  with its `active?` status, the dep to add, and the tools it unlocks.
+  Never raises.
 
   ## Examples
 
       iex> report = AshAgentTools.availability()
       iex> Enum.count(report.integrations)
-      6
+      7
 
   """
   @spec availability() :: map()
