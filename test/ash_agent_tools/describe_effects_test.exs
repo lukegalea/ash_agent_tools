@@ -8,6 +8,10 @@ defmodule AshAgentTools.DescribeEffectsTest do
 
   alias AshAgentTools.Test.Shipment
 
+  # Nothing else in the suite may have touched the domain yet, and a beam on
+  # disk is not a loaded module: load the fixture before describing it.
+  setup_all do: Code.ensure_loaded!(Shipment)
+
   describe "describe_action/2 effects" do
     test "carries the effects declaration with needs and fails" do
       effects = Shipment |> AshAgentTools.describe_action(:ship) |> Map.fetch!(:effects)
