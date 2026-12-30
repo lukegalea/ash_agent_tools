@@ -500,6 +500,9 @@ defmodule AshAgentTools.Describe do
   end
 
   defp default_value(default), do: Types.to_json_safe(default)
+  defp constraints(constraints) do
+    Map.new(constraints, fn {key, value} -> {key, Types.to_json_safe(value)} end)
+  end
 
   @doc false
   def ensure_resource!(resource) do
