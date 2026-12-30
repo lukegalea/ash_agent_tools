@@ -74,6 +74,10 @@ defmodule AshAgentTools.Describe do
       resource: resource,
       name: action.name,
       type: action.type,
+      description: Map.get(action, :description),
+      accept: accept(action),
+      accepts: accept(action),
+      returns: return_shape(resource, action),
       arguments: Enum.map(action.arguments, &argument_info/1),
       input: input_contract(resource, action),
       effects: effects(resource, action),
@@ -497,6 +501,7 @@ defmodule AshAgentTools.Describe do
   end
 
   defp default_value(default), do: Types.to_json_safe(default)
+
   defp constraints(constraints) do
     Map.new(constraints, fn {key, value} -> {key, Types.to_json_safe(value)} end)
   end
