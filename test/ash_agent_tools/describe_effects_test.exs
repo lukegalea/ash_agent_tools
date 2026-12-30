@@ -24,14 +24,16 @@ defmodule AshAgentTools.DescribeEffectsTest do
     end
 
     test "an action with no declaration answers effects: nil" do
-      effects = Shipment |> AshAgentTools.describe_action(:inspect_shipment) |> Map.fetch!(:effects)
+      effects =
+        Shipment |> AshAgentTools.describe_action(:inspect_shipment) |> Map.fetch!(:effects)
 
       assert is_map(effects)
       refute Map.has_key?(effects, "needs")
     end
 
     test "a resource without the extension answers effects: nil" do
-      effects = AshAgentTools.describe_action(AshAgentTools.Test.Post, :create) |> Map.fetch!(:effects)
+      effects =
+        AshAgentTools.describe_action(AshAgentTools.Test.Post, :create) |> Map.fetch!(:effects)
 
       assert effects == nil
     end
