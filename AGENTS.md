@@ -48,6 +48,10 @@ CI runs `mix compile --force --warnings-as-errors`, `mix test`,
 `mix deps.unlock --check-unused`, `mix deps.audit`, and a REUSE check. Run them
 before you finish.
 
+`scripts/check-usage-rules` fails when `usage-rules.md` names a module or task that does not exist, or when a change to
+what `lib/` offers its callers (functions, options, actions, tasks) leaves the rules as they were. Update the rules in
+the same pull request. Only when callers need no new rule, end the commit message with `Usage-rules: unchanged, <why>`.
+
 ## Generated sections
 
 This repository does not run `mix usage_rules.sync` today. If it starts to, the

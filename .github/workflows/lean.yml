@@ -84,10 +84,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0 # the usage rules check compares with the base branch
       - uses: ./.github/actions/setup-elixir
         with:
           deps-token: ${{ secrets.PRIVATE_DEPS_TOKEN }}
-      - run: scripts/pre-ci compile format credo unused-deps
+      - run: scripts/pre-ci compile format usage-rules credo unused-deps
 
   static-dev:
     name: static checks (scripts/pre-ci, dev)
