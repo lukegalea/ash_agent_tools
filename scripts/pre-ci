@@ -24,8 +24,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export MIX_ENV=test
 
-all=(compile compile-dev format credo unused-deps iron-laws docs deps.audit hex.audit)
-push=(compile compile-dev format credo unused-deps iron-laws)
+all=(compile compile-dev format usage-rules credo unused-deps iron-laws docs deps.audit hex.audit)
+push=(compile compile-dev format usage-rules credo unused-deps iron-laws)
 
 # In CI (CI=true) the compile steps add --force: CI restores a cached _build
 # from another commit, and a file that is not recompiled may not report its
@@ -40,6 +40,10 @@ step() {
     # ex_doc), so its warnings surface here too.
     compile-dev) MIX_ENV=dev mix compile --warnings-as-errors $force ;;
     format) mix format --check-formatted ;;
+    # A module or task the usage rules name must exist, and a change to what lib/
+    # offers its callers comes with a change to usage-rules.md, or a commit
+    # trailer saying why not. A copy of lukegalea/ci-kit usage-rules-check: fix it there.
+    usage-rules) scripts/check-usage-rules ;;
     credo) mix credo --strict ;;
     unused-deps) mix deps.unlock --check-unused ;;
     # This repository's own Iron Laws judge over lib/, against the reviewed

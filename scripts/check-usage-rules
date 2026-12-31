@@ -1,0 +1,447 @@
+#!/usr/bin/env elixir
+#
+# SPDX-FileCopyrightText: 2026 Luke Galea
+#
+# SPDX-License-Identifier: MIT
+#
+# check-usage-rules: keep a library's usage-rules.md in step with its code.
+#
+# Usage: check-usage-rules [--base REF] [--allow NAME]... [--list REF]
+#
+# Two checks, on source text only (nothing is compiled or fetched):
+#
+#   1. Dead names. A module of this library, or one of its mix tasks, that
+#      usage-rules.md or usage-rules/**/*.md names must exist under lib/ (or
+#      test/, where a rule may point at an example).
+#   2. Unstated changes. When the commits since the base change what lib/
+#      offers its callers, they must also change the usage rules, or say why
+#      not in a commit message trailer:
+#
+#          Usage-rules: unchanged, <the reason, three words or more>
+#
+#      The trailer counts on the last commit that changes the surface or on a
+#      later one, so an old reason does not cover new code.
+#
+# The surface is what a parse of lib/ shows: public modules, functions, macros
+# and callbacks; DSL sections, entities and options with their defaults; Ash
+# attributes, actions, arguments and the like; mix tasks and their switches; the
+# texts a caller is refused with. In a module the rules do not name, functions
+# are taken as helpers and do not count. Modules with `@moduledoc false`, and functions with `@doc false` or `@impl`,
+# are not part of it. Reformatting or an internal change does not count.
+# A change of behaviour behind an unchanged surface passes with a reminder.
+#
+#   --base REF    compare with the merge base of REF and HEAD. Default: the
+#                 pull request's base branch in GitHub Actions, else
+#                 origin/HEAD, else origin/main. A base that cannot be found
+#                 is an error, never a pass (in Actions, check out with
+#                 fetch-depth: 0).
+#   --allow NAME  a module or task the rules may name though lib/ has none
+#   --list REF    print the surface at REF and exit
+#
+# In GitHub Actions the second check runs on pull requests only; other events
+# have no base to compare with, and the first check still runs.
+#
+# Exits 0 when both hold, 1 when either does not, 2 when it could not check.
+#
+# Source: https://github.com/lukegalea/ci-kit (usage-rules-check/). Copy it
+# into a repository unchanged and keep the version line below; fix it upstream.
+# ci-kit usage-rules-check v1
+
+defmodule UsageRulesCheck do
+  @label "usage-rules"
+  @branching [:if, :unless, :with, :case, :cond]
+  @named ~w(attribute argument create read update destroy action calculate count exists first sum list max min avg
+            belongs_to has_many has_one many_to_many identity metadata validate_option uuid_primary_key
+            uuid_v7_primary_key integer_primary_key create_timestamp update_timestamp trigger schedule
+            state transition)a
+
+  def main(argv) do
+    {opts, rest, bad} = OptionParser.parse(argv, strict: [base: :string, allow: :keep, list: :string])
+    if rest != [] or bad != [], do: stop("usage: check-usage-rules [--base REF] [--allow NAME]... [--list REF]")
+
+    File.cd!(git!(["rev-parse", "--show-toplevel"]))
+
+    if ref = opts[:list] do
+      ref |> surface() |> Enum.sort() |> Enum.each(&IO.puts/1)
+    else
+      rules = tree("HEAD", ["usage-rules.md", "usage-rules"], ".md")
+      if rules == %{}, do: stop("no usage-rules.md at HEAD")
+      results = [dead_names(rules, Keyword.get_values(opts, :allow)), unstated(opts[:base])]
+      System.halt(if Enum.all?(results), do: 0, else: 1)
+    end
+  end
+
+  # --- 1. dead names
+
+  defp dead_names(rules, allowed) do
+    asts = for {path, text} <- tree("HEAD", ["lib"], ".ex"), do: parse!(path, text)
+    own = Enum.flat_map(asts, &modules/1)
+    # The rules may point at a test, as an example or as the proof of a claim.
+    tests = Map.merge(tree("HEAD", ["test"], ".ex"), tree("HEAD", ["test"], ".exs"))
+    modules = own ++ Enum.flat_map(tests, fn {path, text} -> modules(parse!(path, text)) end)
+    roots = own |> Enum.map(&(&1 |> String.split(".") |> hd())) |> Enum.uniq() |> List.delete("Mix")
+    tasks = for "Mix.Tasks." <> name <- own, do: task_name(name)
+    families = tasks |> Enum.map(&(&1 |> String.split(".") |> hd())) |> Enum.uniq()
+
+    dead =
+      for {path, text} <- rules,
+          {line, number} <- text |> String.split("\n") |> Enum.with_index(1),
+          name <- dead_modules(line, roots, modules) ++ dead_tasks(line, families, tasks),
+          name not in allowed,
+          uniq: true,
+          do: "#{path}:#{number}: #{name}"
+
+    if dead == [] do
+      say("every module and task the rules name exists")
+      true
+    else
+      complain("the rules name what lib/ does not have:", dead, "Correct the rules, or pass --allow NAME.")
+      false
+    end
+  end
+
+  defp dead_modules(line, roots, modules) do
+    for [name] <- Regex.scan(~r/(?<![\w.])[A-Z]\w*(?:\.[A-Z]\w*)+/, line),
+        hd(String.split(name, ".")) in roots,
+        not Enum.any?(modules, &(&1 == name or String.starts_with?(&1, name <> "."))),
+        do: name
+  end
+
+  defp dead_tasks(line, families, tasks) do
+    for [_, name] <- Regex.scan(~r/\bmix ([a-z]\w*(?:\.[a-z]\w*)+)/, line),
+        hd(String.split(name, ".")) in families,
+        name not in tasks,
+        do: "mix " <> name
+  end
+
+  defp task_name(name), do: name |> String.split(".") |> Enum.map_join(".", &Macro.underscore/1)
+
+  # --- 2. unstated changes
+
+  defp unstated(base) do
+    event = System.get_env("GITHUB_EVENT_NAME")
+
+    if base == nil and event not in [nil, "", "pull_request", "pull_request_target"] do
+      say("no base to compare with on a #{event} run; changes were checked on the pull request")
+      true
+    else
+      compare(merge_base(base || default_base()))
+    end
+  end
+
+  defp default_base do
+    case System.get_env("GITHUB_BASE_REF") do
+      empty when empty in [nil, ""] -> if git(["rev-parse", "-q", "--verify", "origin/HEAD"]), do: "origin/HEAD", else: "origin/main"
+      branch -> "origin/" <> branch
+    end
+  end
+
+  defp merge_base(ref) do
+    git(["merge-base", ref, "HEAD"]) ||
+      stop("no merge base of #{ref} and HEAD: fetch it (in GitHub Actions, check out with fetch-depth: 0)")
+  end
+
+  defp compare(base) do
+    changes = diff(base, "HEAD")
+
+    cond do
+      changes == [] ->
+        say("lib/ offers its callers the same as at #{short(base)}")
+
+        if git!(["diff", "--name-only", base, "HEAD", "--", "lib"]) != "",
+          do: say("lib/ did change; if a caller would notice, the usage rules are where to say so (not checked)")
+
+        true
+
+      git!(["diff", "--name-only", base, "HEAD", "--", "usage-rules.md", "usage-rules"]) != "" ->
+        say("what lib/ offers changed (#{length(changes)}), and so did the rules")
+        true
+
+      reason = reason(base) ->
+        say("what lib/ offers changed (#{length(changes)}); the rules did not: #{reason}")
+        true
+
+      true ->
+        complain(
+          "what lib/ offers its callers changed since #{short(base)}, and the usage rules did not:",
+          changes,
+          "Update usage-rules.md, or end the last commit's message with the trailer\n" <>
+            "    Usage-rules: unchanged, <why callers need no new rule>"
+        )
+
+        false
+    end
+  end
+
+  # The trailer of the newest commit that has one, unless the surface changed
+  # again after it.
+  defp reason(base) do
+    ["rev-list", "--topo-order", "--no-merges", "#{base}..HEAD"]
+    |> git!()
+    |> String.split("\n", trim: true)
+    |> Enum.reduce_while(nil, fn sha, nil ->
+      message = git!(["show", "-s", "--format=%B", sha])
+
+      case Regex.run(~r/^Usage-rules: unchanged,[ \t]*(\S+(?:[ \t]+\S+){2,})[ \t]*$/m, message) do
+        [_, reason] -> {:halt, reason}
+        nil -> if diff(sha <> "^", sha) == [], do: {:cont, nil}, else: {:halt, nil}
+      end
+    end)
+  end
+
+  defp diff(from, to) do
+    paths =
+      ["diff", "--name-only", "--no-renames", from, to, "--", "lib"]
+      |> git!()
+      |> String.split("\n", trim: true)
+
+    if paths == [] do
+      []
+    else
+      {old, new} = {surface(from, paths), surface(to, paths)}
+      named = named(from) ++ named(to)
+      {old, new} = {offered(old, new, named), offered(new, old, named)}
+      Enum.sort(for(i <- MapSet.difference(new, old), do: "+ " <> i) ++ for(i <- MapSet.difference(old, new), do: "- " <> i))
+    end
+  end
+
+  # A function of a module the rules do not name is a helper the authors have
+  # not offered; a new module is what they have yet to decide on, and one line
+  # says so.
+  defp offered(items, others, named) do
+    MapSet.reject(items, fn item ->
+      case Regex.run(~r/^(?:function|macro) (.+)\.[^.]+$/, item) do
+        [_, module] -> module not in named or ("module " <> module) not in others
+        nil -> false
+      end
+    end)
+  end
+
+  defp named(ref) do
+    for {_, text} <- tree(ref, ["usage-rules.md", "usage-rules"], ".md"),
+        [name] <- Regex.scan(~r/(?<![\w.])[A-Z]\w*(?:\.[A-Z]\w*)*/, text),
+        uniq: true,
+        do: name
+  end
+
+  # --- the surface
+
+  defp surface(ref, paths \\ ["lib"]) do
+    for {path, text} <- tree(ref, paths, ".ex"), item <- items(parse!(path, text)), into: MapSet.new(), do: item
+  end
+
+  defp modules(ast), do: for("module " <> name <- walk(ast, nil, true), do: name)
+
+  defp items(ast), do: ast |> walk(nil, false) |> Enum.uniq()
+
+  # `all?` keeps modules hidden by `@moduledoc false`, for the dead-name check.
+  defp walk({kind, _, [name | rest]}, parent, all?) when kind in [:defmodule, :defprotocol] do
+    module = join(parent, name)
+    body = body(rest)
+    public? = all? or not Enum.any?(body, &match?({:@, _, [{:moduledoc, _, [false]}]}, &1))
+    own = if public?, do: ["module " <> module], else: []
+    own ++ block(body, module, public?, all?)
+  end
+
+  defp walk({:defimpl, _, _}, _, _), do: []
+  defp walk({:__block__, _, list}, parent, all?), do: Enum.flat_map(list, &walk(&1, parent, all?))
+  # A module behind `if Code.ensure_loaded?(...)`, or `with` or `case`, is a
+  # module all the same.
+  defp walk({kind, _, [_ | _] = args}, parent, all?) when kind in @branching,
+    do: args |> bodies() |> Enum.flat_map(&walk(&1, parent, all?))
+
+  defp walk(_, _, _), do: []
+
+  defp block(body, module, public?, all?) do
+    {found, _} =
+      Enum.flat_map_reduce(body, {false, []}, fn node, {hidden?, hid} = state ->
+        case node do
+          {:@, _, [{:doc, _, [false]}]} -> {[], {true, hid}}
+          {:@, _, [{:impl, _, [value]}]} when value != false -> {[], {true, hid}}
+          {:@, _, [{attr, _, args}]} -> {attribute(attr, args, module, public?), state}
+          {kind, _, [head | _]} when kind in [:def, :defmacro, :defguard, :defdelegate] ->
+            # What `@doc false` says of one clause, it says of the ones after it.
+            offers = if public?, do: function(kind, head, module), else: []
+            hid = if hidden?, do: offers ++ hid, else: hid
+            {(offers -- hid) ++ declarations(node, module), {false, hid}}
+          {kind, _, _} when kind in [:defp, :defmacrop, :defguardp] -> {declarations(node, module), {false, hid}}
+          {kind, _, [_ | _]} when kind in [:defmodule, :defprotocol] -> {walk(node, module, all?), state}
+          {kind, _, [_ | _] = args} when kind in @branching -> {block(bodies(args), module, public?, all?), state}
+          other -> {declarations(other, module), state}
+        end
+      end)
+
+    found
+  end
+
+  defp attribute(kind, [spec], module, true) when kind in [:callback, :macrocallback] do
+    case spec do
+      {:when, _, [inner | _]} -> attribute(kind, [inner], module, true)
+      {:"::", _, [{name, _, args} | _]} when is_atom(name) -> ["callback #{module}.#{name}/#{length(args || [])}"]
+      _ -> []
+    end
+  end
+
+  defp attribute(kind, [value], module, _) when kind in [:switches, :options, :opts, :schema],
+    do: declarations([{kind, value}], module)
+
+  defp attribute(_, args, module, _) when is_list(args), do: declarations(args, module)
+  defp attribute(_, _, _, _), do: []
+
+  defp function(kind, {:when, _, [head | _]}, module), do: function(kind, head, module)
+
+  defp function(kind, {name, _, args}, module) when is_atom(name) do
+    args = if is_list(args), do: args, else: []
+    optional = Enum.count(args, &match?({:\\, _, _}, &1))
+    word = if kind in [:defmacro, :defguard], do: "macro", else: "function"
+    for arity <- (length(args) - optional)..length(args), do: "#{word} #{module}.#{name}/#{arity}"
+  end
+
+  defp function(_, _, _), do: []
+
+  # DSL and Ash declarations, and the texts a caller is refused with, wherever
+  # they sit in the module, quoted or not.
+  defp declarations(ast, scope) do
+    case ast do
+      {:raise, _, args} when is_list(args) ->
+        refusals(args, scope)
+
+      {:message, value} ->
+        refusals([value], scope)
+
+      {:error, value} ->
+        refusals([value], scope)
+
+      {:%, _, [{:__aliases__, _, parts}, {:%{}, _, fields}]} ->
+        name = is_list(fields) && Keyword.keyword?(fields) && fields[:name]
+
+        if Enum.slice(parts, 0, 2) == [:Spark, :Dsl] and is_atom(name) and name not in [nil, false] do
+          kind = parts |> List.last() |> to_string() |> String.downcase()
+          ["dsl #{kind} #{name} (#{scope})" | declarations(fields, "#{scope} #{name}")]
+        else
+          declarations(fields, scope)
+        end
+
+      {kind, _, [name | rest]} when kind in @named and is_atom(name) and name not in [nil, true, false] ->
+        ["#{kind} #{name} (#{scope})" | declarations(rest, "#{scope} #{kind} #{name}")]
+
+      {key, value} when key in [:strict, :switches] and is_list(value) ->
+        if(Keyword.keyword?(value), do: for({k, _} <- value, do: "switch --#{k} (#{scope})"), else: [])
+
+      {key, value} when is_atom(key) and is_list(value) ->
+        option(key, value, scope) ++ declarations(value, scope)
+
+      {a, _, args} when is_list(args) ->
+        declarations(a, scope) ++ declarations(args, scope)
+
+      {a, b} ->
+        declarations(a, scope) ++ declarations(b, scope)
+
+      list when is_list(list) ->
+        Enum.flat_map(list, &declarations(&1, scope))
+
+      _ ->
+        []
+    end
+  end
+
+  # The first words of each text, so a reworded ending is not a new refusal.
+  defp refusals(args, scope) do
+    {_, texts} =
+      Macro.prewalk(args, [], fn
+        {:<<>>, _, parts}, acc -> {nil, [parts |> Enum.map_join(&if(is_binary(&1), do: &1, else: "…")) | acc]}
+        text, acc when is_binary(text) -> {nil, [text | acc]}
+        node, acc -> {node, acc}
+      end)
+
+    for text <- texts, words = String.split(text), length(words) >= 4,
+        do: "refusal \"#{words |> Enum.take(8) |> Enum.join(" ")}\" (#{scope})"
+  end
+
+  # `name: [type: ..., default: ...]` is an option of a Spark or NimbleOptions schema.
+  defp option(key, value, scope) do
+    if value != [] and Keyword.keyword?(value) and Keyword.has_key?(value, :type) and
+         Enum.any?([:doc, :required, :default], &Keyword.has_key?(value, &1)) do
+      facts = for k <- [:required, :default], Keyword.has_key?(value, k), do: " #{k}: #{Macro.to_string(value[k])}"
+      ["option #{key}#{facts} (#{scope})"]
+    else
+      []
+    end
+  end
+
+  defp body([[{:do, {:__block__, _, list}} | _]]), do: list
+  defp body([[{:do, one} | _]]), do: [one]
+  defp body(_), do: []
+
+  # Every branch of an `if`, `unless`, `with`, `case` or `cond`.
+  defp bodies(args) do
+    case List.last(args) do
+      [{:do, _} | _] = branches -> Enum.flat_map(branches, fn {_, branch} -> branch(branch) end)
+      _ -> []
+    end
+  end
+
+  defp branch([{:->, _, _} | _] = clauses), do: Enum.flat_map(clauses, fn {:->, _, [_, one]} -> body([[do: one]]) end)
+  defp branch(one), do: body([[do: one]])
+
+  defp join(parent, {:__aliases__, _, parts}), do: join(parent, Enum.map_join(parts, ".", &part/1))
+  defp join(parent, name) when is_atom(name), do: join(parent, inspect(name))
+  defp join(nil, name) when is_binary(name), do: name
+  defp join(parent, name) when is_binary(name), do: parent <> "." <> name
+  defp join(parent, other), do: join(parent, Macro.to_string(other))
+
+  defp part(atom) when is_atom(atom), do: Atom.to_string(atom)
+  defp part(other), do: Macro.to_string(other)
+
+  defp parse!(path, text) do
+    case Code.string_to_quoted(text, file: path, emit_warnings: false) do
+      {:ok, ast} -> ast
+      {:error, {where, message, token}} -> stop("#{path}:#{where[:line]} does not parse: #{inspect({message, token})}")
+    end
+  end
+
+  # --- git
+
+  # %{path => text} of the files under `paths` at `ref`.
+  defp tree(ref, paths, extension) do
+    names =
+      (["ls-tree", "-r", "-z", "--name-only", ref, "--"] ++ paths)
+      |> git!()
+      |> String.split("\0", trim: true)
+      |> Enum.filter(&String.ends_with?(&1, extension))
+
+    names
+    |> Task.async_stream(&{&1, git!(["show", "#{ref}:#{&1}"])}, timeout: :infinity)
+    |> Map.new(fn {:ok, pair} -> pair end)
+  end
+
+  defp git!(args) do
+    git(args) || stop("git #{Enum.join(args, " ")} failed")
+  end
+
+  defp git(args) do
+    case System.cmd("git", args, stderr_to_stdout: true) do
+      {out, 0} -> String.trim_trailing(out, "\n")
+      _ -> nil
+    end
+  end
+
+  # --- output
+
+  defp short(sha), do: String.slice(sha, 0, 12)
+  defp say(text), do: IO.puts("#{@label}: #{text}")
+
+  defp complain(title, items, advice) do
+    shown = items |> Enum.take(40) |> Enum.map(&"  #{&1}\n")
+    more = if length(items) > 40, do: "  ... and #{length(items) - 40} more\n", else: ""
+    IO.write(:stderr, ["#{@label}: #{title}\n", shown, more, advice, "\n"])
+  end
+
+  @spec stop(String.t()) :: no_return()
+  defp stop(text) do
+    IO.puts(:stderr, "#{@label}: could not check: #{text}")
+    System.halt(2)
+  end
+end
+
+UsageRulesCheck.main(System.argv())
