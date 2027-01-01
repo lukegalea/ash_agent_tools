@@ -27,6 +27,14 @@
   ADR change touches, following amendments and supersession.
 - Usage rules: the domain map is the agents' front door to design intent.
 
+### Bug Fixes
+
+- The gate no longer answers `ask`/`gate_error` because the decision engine was
+  still loading: the locked `ash_decisions` loads the engine's code before it
+  starts an expression's 250 ms limit. A busy VM's first decision could fail
+  `expression did not finish within 250ms`, which also made the gate tests fail
+  under the whole suite. A host needs `ash_decisions` 7b0c5c1 or later.
+
 ### Breaking Changes
 
 `ash_rules` now keeps the rule IR's open names as strings (fact, predicate
